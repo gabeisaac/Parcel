@@ -98,7 +98,25 @@ private struct MenuBarMenu: View {
     }
 }
 
+enum UpdateWindowCloser {
+    static func closeSheets() {
+        for window in NSApp.windows where window.isSheet {
+            window.close()
+        }
+        for window in NSApp.windows {
+            guard let sheet = window.attachedSheet else { continue }
+            window.endSheet(sheet)
+            sheet.close()
+        }
+    }
+}
+
 final class ParcelDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        UpdateWindowCloser.closeSheets()
+        return .terminateNow
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }

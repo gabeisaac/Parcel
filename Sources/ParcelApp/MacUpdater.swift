@@ -37,6 +37,9 @@ final class MacUpdater: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var phase: UpdatePhase = .idle
 
+    /// Settings and other sheets have to close first. A sheet left open keeps Parcel from quitting.
+    var prepareToQuit: () -> Void = {}
+
     var buttonTitle: String {
         switch phase {
         case .downloading: return "Downloading…"
@@ -188,7 +191,7 @@ final class MacUpdater: ObservableObject {
             status = "Installing \(release.version). Parcel will restart."
             try await install(zip: zip, expectedVersion: release.version)
             willRestart = true
-            NSApp.terminate(nil)
+            quitReplacedApp()
         } catch let error as MacUpdateError {
             failInstall(error.localizedDescription)
         } catch let error as AppUpdateError {
@@ -348,24 +351,90 @@ final class MacUpdater: ObservableObject {
             try? files.removeItem(at: staged)
             throw MacUpdateError.couldNotInstall
         }
-        NSWorkspace.shared.open(destination)
+        do {
+            try await relaunch(destination)
+        } catch {
+            restorePrevious(previous, over: destination)
+            throw MacUpdateError.couldNotInstall
+        }
     }
 
-    /// The running app is sandboxed, so a helper is killed when Parcel quits. The new copy is finished first.
+    /// Open a second copy, then quit this one. Launch Services will not replace the running app by itself.
+    private func relaunch(_ app: URL) async throws {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        configuration.activates = true
+        let running = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
+        guard running.processIdentifier > 0, !running.isTerminated else {
+            throw MacUpdateError.couldNotInstall
+        }
+    }
+
+    private func quitReplacedApp() {
+        prepareToQuit()
+        UpdateWindowCloser.closeSheets()
+        DispatchQueue.main.async {
+            NSApp.terminate(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                exit(0)
+            }
+        }
+    }
+
+    private func restorePrevious(_ previous: URL, over destination: URL) {
+        let aside = destination.deletingLastPathComponent().appendingPathComponent("Parcel.app.failed")
+        let files = FileManager.default
+        try? files.removeItem(at: aside)
+        do {
+            try files.moveItem(at: destination, to: aside)
+            do {
+                try files.moveItem(at: previous, to: destination)
+                try? files.removeItem(at: aside)
+            } catch {
+                try? files.moveItem(at: aside, to: destination)
+            }
+        } catch {
+            return
+        }
+    }
+
+    /// Quarantine on the new copy makes macOS refuse to open it. Provenance is left in place; it is on every local build.
     private func prepareForLaunch(_ app: URL, expectedVersion: String) throws {
-        let xattr = Process()
-        xattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
-        xattr.arguments = ["-cr", app.path]
-        try xattr.run()
-        xattr.waitUntilExit()
+        try stripDownloadMarks(app)
         guard signatureIsValid(app) || resign(app), signatureIsValid(app) else {
             throw MacUpdateError.couldNotInstall
         }
+        try ensureNoDownloadMarks(app)
         guard let plist = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
               plist["CFBundleIdentifier"] as? String == "com.gabeisaac.Parcel",
               let found = plist["CFBundleShortVersionString"] as? String,
               AppUpdate.sameVersion(found, expectedVersion),
               FileManager.default.isExecutableFile(atPath: app.appendingPathComponent("Contents/MacOS/Parcel").path) else {
+            throw MacUpdateError.couldNotInstall
+        }
+    }
+
+    private func stripDownloadMarks(_ app: URL) throws {
+        let xattr = Process()
+        xattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        xattr.arguments = ["-cr", app.path]
+        try xattr.run()
+        xattr.waitUntilExit()
+        guard xattr.terminationStatus == 0 else { throw MacUpdateError.couldNotInstall }
+        try ensureNoDownloadMarks(app)
+    }
+
+    private func ensureNoDownloadMarks(_ app: URL) throws {
+        let list = Process()
+        list.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        list.arguments = ["-lr", app.path]
+        let pipe = Pipe()
+        list.standardOutput = pipe
+        list.standardError = FileHandle.nullDevice
+        try list.run()
+        list.waitUntilExit()
+        let listed = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        if listed.contains("com.apple.quarantine") {
             throw MacUpdateError.couldNotInstall
         }
     }

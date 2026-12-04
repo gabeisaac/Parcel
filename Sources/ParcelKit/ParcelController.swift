@@ -79,7 +79,32 @@ public final class ParcelController: ObservableObject {
     public static func supportDirectory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        return base.appendingPathComponent("Parcel", isDirectory: true)
+        let folder = base.appendingPathComponent("Parcel", isDirectory: true)
+        migrateSandboxStore(into: folder)
+        return folder
+    }
+
+    /// The sandboxed Mac app kept its list inside its container. An unsandboxed launch would otherwise start empty.
+    private static func migrateSandboxStore(into folder: URL) {
+        #if os(macOS)
+        let files = FileManager.default
+        let destination = folder.standardizedFileURL
+        guard !files.fileExists(atPath: destination.appendingPathComponent("store.json").path) else { return }
+        let legacy = files.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Containers/com.gabeisaac.Parcel/Data/Library/Application Support/Parcel", isDirectory: true)
+            .standardizedFileURL
+        guard legacy.path != destination.path,
+              files.fileExists(atPath: legacy.appendingPathComponent("store.json").path),
+              let items = try? files.contentsOfDirectory(at: legacy, includingPropertiesForKeys: nil) else {
+            return
+        }
+        try? files.createDirectory(at: destination, withIntermediateDirectories: true)
+        for item in items {
+            let target = destination.appendingPathComponent(item.lastPathComponent)
+            guard !files.fileExists(atPath: target.path) else { continue }
+            try? files.copyItem(at: item, to: target)
+        }
+        #endif
     }
 
     public static func documentsDirectory() -> URL {

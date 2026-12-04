@@ -32,6 +32,17 @@ struct ContentView: View {
             detail
         }
         .onDrop(of: [.fileURL], isTargeted: nil) { acceptDrop($0) }
+        .onAppear {
+            updater.prepareToQuit = {
+                model.showSettings = false
+                model.showAdd = false
+                editing = nil
+                choosingFiles = false
+                pendingRemove = nil
+                makingFolder = false
+                installingUnzip = false
+            }
+        }
         .toolbarBackground(Brand.gradient, for: .windowToolbar)
         .toolbarBackground(.visible, for: .windowToolbar)
         .toolbarColorScheme(.dark, for: .windowToolbar)
