@@ -1,32 +1,46 @@
 # <img src="Images/parcel.png" alt="" width="38" height="38" align="absmiddle"> Parcel
 
-Parcel sends a file, a photo, or a note into one folder on a computer you already reach over SSH. Open that folder to see what is there, look at a file, download it, or delete it.
+Parcel puts a folder on a computer you already reach over SSH, then lets you fill it from your Mac or iPhone. Drop a file, choose a photo, or paste a note. Open that folder later to look at a file, download it, or delete it.
 
-The folder is named Parcel and lives in the computer's home directory. You can rename it in Settings. A password is used once to install a login key and is not saved. The computer list stays on that Mac or that iPhone.
+The folder is named Parcel and lives in the computer's home directory. A password is used once to install a login key and is not saved. Later sends use the key. Nothing leaves your Mac or iPhone except the SSH connection to the computer you added.
+
+<img src="Images/devices.png" width="720" alt="Parcel showing three computers on the All devices screen">
 
 ## What you can do with it
 
 - Drop files on the Mac, choose files, or paste a note. The menu bar can send the clipboard as a note. On iPhone, choose a file or a photo.
 - Ask once before a send. If that name is already in the folder, choose Replace or Skip Those.
-- See the folder as a list: name, size, and date, newest first. The list refreshes when you open the computer and after a send.
-- Look at a file without saving it as a download. Download asks where to save it. Delete asks, then removes the file from the computer.
-- See every computer on All devices, then open one.
-- Close the window and leave Parcel running. Quit is what quits. Settings can hide the menu bar icon.
-- Use the same send on iPhone. The phone keeps its own list and its own key. Keep the app open until the send finishes. Downloads go to Files.
+- See every computer on All devices, then open one and see its folder: name, size, and date, newest first.
+- Look at a file without saving it as a download. Download asks where to put it. Delete asks, then removes it from the computer.
+- Leave the window closed. The menu bar is still there. Quit is what actually quits. Settings can hide the menu bar icon.
+- Use the same folder on iPhone. The phone keeps its own list and its own key. Keep the app open until the send finishes. Downloads go to Files.
+
+## Download
+
+The Mac app needs macOS 14 or later. Download [Parcel 1.0](https://github.com/gabeisaac/Parcel/releases/latest), unzip it, and move `Parcel.app` to Applications. The app is ad-hoc signed.
+
+The iPhone app needs iOS 17 or later. Install Parcel 1.0 from [Shrimpweb Repo](https://shrimpweb.com/altstore/) with AltStore or SideStore:
+
+- [Add to AltStore](altstore://source?url=https%3A%2F%2Fshrimpweb.com%2Faltstore%2Fapps.json)
+- [Add to SideStore](sidestore://source?url=https%3A%2F%2Fshrimpweb.com%2Faltstore%2Fapps.json)
+
+The phone has to be on a network that can reach the computer before Pair will work. Keep Parcel open while a send is running.
 
 ## Add a computer
 
-Add a computer and choose Pair. Parcel creates the folder. The password is used once and is not saved. Later sends use the login key.
+Add a computer and choose Pair. Parcel creates the folder. You can rename it in Settings. Renaming leaves the old folder where it is.
 
-Removing a computer can also remove that login key. The folder and the files on the computer stay. The key on this Mac or iPhone stays.
+<img src="Images/folder.png" width="720" alt="The Parcel folder on one computer, with files to view, download, or delete">
+
+Right-click a computer for settings and remove. Removing a computer can also delete the login key Parcel installed on it. The folder and the files on the computer stay. The key on this Mac stays.
 
 One transfer runs at a time. Stop ends it. A stopped download does not leave a partial file.
 
-Appearance follows the Mac or iPhone, or you can choose Light or Dark in Settings.
+Appearance follows the Mac, or you can choose Light or Dark in Settings.
 
-## Build
+## Build and run
 
-The Mac app needs macOS 14 or later. The iPhone app needs iOS 17 or later. Open `Parcel.xcodeproj` in Xcode 16 or later, or from the `Parcel` directory:
+Open `Parcel.xcodeproj` in Xcode 16 or later, or from the `Parcel` directory:
 
 ```sh
 xcodebuild -project Parcel.xcodeproj -scheme Parcel -destination 'platform=macOS' -derivedDataPath build build
@@ -39,6 +53,16 @@ Run the tests:
 swift test
 ```
 
-The iPhone app is the ParcelPhone scheme. Plug in an iPhone, set the team to your Apple ID, and turn on Automatically manage signing for that target. The phone's list is separate from the Mac's, so add the computer again there.
+`xcodebuild` comes with the full Xcode app. If `xcode-select -p` points at Command Line Tools only, point it at Xcode:
+
+```sh
+sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+```
+
+The same sources are also a Swift package. With a Swift 6 toolchain, `swift test` builds `ParcelCore` and the tests. Use the Xcode build when you want the app, the icon, and the menu bar item.
+
+The iPhone app is the ParcelPhone scheme. Plug in an iPhone, set the team to your Apple ID, and turn on Automatically manage signing for that target. A free Apple ID install lasts about a week. The phone's list is separate from the Mac's, so add the computer again there.
+
+`ParcelCore` is the shared part: the folder rules, the saved list, and the login key. A password is never stored. Pairing uses it once to install the login key.
 
 All rights reserved. You can read this source and use the apps yourself. Selling Parcel, or a product that includes this source, needs permission from Gabe Isaac. See `LICENSE`.
