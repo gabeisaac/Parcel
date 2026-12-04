@@ -38,9 +38,7 @@ struct ContentView: View {
         .toolbar { ParcelWindowTitle() }
         .toolbar {
             if updater.availableVersion != nil {
-                ToolbarItem(placement: .primaryAction) {
-                    UpdateToolbarButton()
-                }
+                UpdateToolbarItem()
             }
         }
         .modifier(RemoveAutomaticTitle())
@@ -817,6 +815,21 @@ private final class TitleWindowView: NSView {
         window?.title = "Parcel"
         window?.titlebarAppearsTransparent = true
         window?.titlebarSeparatorStyle = .none
+    }
+}
+
+private struct UpdateToolbarItem: ToolbarContent {
+    var body: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            ToolbarItem(placement: .primaryAction) {
+                UpdateToolbarButton()
+            }
+            .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .primaryAction) {
+                UpdateToolbarButton()
+            }
+        }
     }
 }
 

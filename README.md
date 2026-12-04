@@ -20,9 +20,9 @@ The folder is named Parcel and lives in the computer's home directory. A passwor
 
 ## Download
 
-The Mac app needs macOS 14 or later. Download [Parcel 1.6](https://github.com/gabeisaac/Parcel/releases/latest), unzip it, and move `Parcel.app` to Applications. The app is ad-hoc signed.
+The Mac app needs macOS 14 or later. Download [Parcel 1.7](https://github.com/gabeisaac/Parcel/releases/latest), unzip it, and move `Parcel.app` to Applications. The app is ad-hoc signed.
 
-The iPhone app needs iOS 17 or later. Install Parcel 1.6 from [Shrimpweb Repo](https://shrimpweb.com/altstore/) with AltStore or SideStore:
+The iPhone app needs iOS 17 or later. Install Parcel 1.7 from [Shrimpweb Repo](https://shrimpweb.com/altstore/) with AltStore or SideStore:
 
 - [Add to AltStore](altstore://source?url=https%3A%2F%2Fshrimpweb.com%2Faltstore%2Fapps.json)
 - [Add to SideStore](sidestore://source?url=https%3A%2F%2Fshrimpweb.com%2Faltstore%2Fapps.json)

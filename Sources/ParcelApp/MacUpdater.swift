@@ -1,5 +1,4 @@
 import AppKit
-import Darwin
 import Foundation
 import ParcelCore
 
@@ -83,6 +82,7 @@ final class MacUpdater: ObservableObject {
             }
         }
         scheduleNextDay()
+        removeReplacedCopy()
         checkIfDue()
     }
 
@@ -321,31 +321,90 @@ final class MacUpdater: ObservableObject {
 
     private func install(zip: URL, expectedVersion: String) async throws {
         let destination = try requireApplicationsCopy()
-        let app = try await Task.detached {
+        let unpacked = try await Task.detached {
             try MacUpdater.unpack(zip: zip, expectedVersion: expectedVersion)
         }.value
-        let script = """
-        #!/bin/sh
-        pid="$1"
-        source="$2"
-        dest="$3"
-        i=0
-        while /bin/kill -0 "$pid" 2>/dev/null; do
-          i=$((i + 1))
-          if [ "$i" -gt 300 ]; then
-            exit 1
-          fi
-          /bin/sleep 0.2
-        done
-        /bin/rm -rf "$dest"
-        /usr/bin/ditto "$source" "$dest" || exit 1
-        /usr/bin/xattr -dr com.apple.quarantine "$dest" 2>/dev/null || true
-        /usr/bin/open "$dest"
-        """
-        try UpdateLauncher.spawn(
-            script: script,
-            arguments: [String(ProcessInfo.processInfo.processIdentifier), app.path, destination.path]
-        )
+        let staged = destination.deletingLastPathComponent().appendingPathComponent("Parcel.app.update")
+        let previous = destination.deletingLastPathComponent().appendingPathComponent("Parcel.app.previous")
+        let files = FileManager.default
+        if files.fileExists(atPath: staged.path) {
+            try files.removeItem(at: staged)
+        }
+        try files.copyItem(at: unpacked, to: staged)
+        try prepareForLaunch(staged, expectedVersion: expectedVersion)
+        if files.fileExists(atPath: previous.path) {
+            try? files.removeItem(at: previous)
+        }
+        do {
+            try files.moveItem(at: destination, to: previous)
+        } catch {
+            try? files.removeItem(at: staged)
+            throw MacUpdateError.couldNotInstall
+        }
+        do {
+            try files.moveItem(at: staged, to: destination)
+        } catch {
+            try? files.moveItem(at: previous, to: destination)
+            try? files.removeItem(at: staged)
+            throw MacUpdateError.couldNotInstall
+        }
+        NSWorkspace.shared.open(destination)
+    }
+
+    /// The running app is sandboxed, so a helper is killed when Parcel quits. The new copy is finished first.
+    private func prepareForLaunch(_ app: URL, expectedVersion: String) throws {
+        let xattr = Process()
+        xattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        xattr.arguments = ["-cr", app.path]
+        try xattr.run()
+        xattr.waitUntilExit()
+        guard signatureIsValid(app) || resign(app), signatureIsValid(app) else {
+            throw MacUpdateError.couldNotInstall
+        }
+        guard let plist = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
+              plist["CFBundleIdentifier"] as? String == "com.gabeisaac.Parcel",
+              let found = plist["CFBundleShortVersionString"] as? String,
+              AppUpdate.sameVersion(found, expectedVersion),
+              FileManager.default.isExecutableFile(atPath: app.appendingPathComponent("Contents/MacOS/Parcel").path) else {
+            throw MacUpdateError.couldNotInstall
+        }
+    }
+
+    private func signatureIsValid(_ app: URL) -> Bool {
+        let codesign = Process()
+        codesign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        codesign.arguments = ["--verify", "--strict", app.path]
+        codesign.standardOutput = FileHandle.nullDevice
+        codesign.standardError = FileHandle.nullDevice
+        guard (try? codesign.run()) != nil else { return false }
+        codesign.waitUntilExit()
+        return codesign.terminationStatus == 0
+    }
+
+    private func resign(_ app: URL) -> Bool {
+        let codesign = Process()
+        codesign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        codesign.arguments = ["--force", "--sign", "-", app.path]
+        codesign.standardOutput = FileHandle.nullDevice
+        codesign.standardError = FileHandle.nullDevice
+        guard (try? codesign.run()) != nil else { return false }
+        codesign.waitUntilExit()
+        return codesign.terminationStatus == 0
+    }
+
+    private func removeReplacedCopy() {
+        let roots = [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
+        ]
+        for root in roots {
+            let previous = root.appendingPathComponent("Parcel.app.previous")
+            guard let plist = NSDictionary(contentsOf: previous.appendingPathComponent("Contents/Info.plist")),
+                  plist["CFBundleIdentifier"] as? String == "com.gabeisaac.Parcel" else {
+                continue
+            }
+            try? FileManager.default.removeItem(at: previous)
+        }
     }
 
     nonisolated private static func unpack(zip: URL, expectedVersion: String) throws -> URL {
@@ -372,39 +431,6 @@ final class MacUpdater: ObservableObject {
             throw MacUpdateError.couldNotInstall
         }
         return app
-    }
-}
-
-private enum UpdateLauncher {
-    static func spawn(script: String, arguments: [String]) throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Parcel-update-\(UUID().uuidString).sh")
-        try script.write(to: url, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
-
-        var actions: posix_spawn_file_actions_t?
-        guard posix_spawn_file_actions_init(&actions) == 0 else { throw MacUpdateError.couldNotInstall }
-        defer { posix_spawn_file_actions_destroy(&actions) }
-        let nullFile = open("/dev/null", O_RDWR)
-        defer { if nullFile >= 0 { close(nullFile) } }
-        if nullFile >= 0 {
-            posix_spawn_file_actions_adddup2(&actions, nullFile, STDOUT_FILENO)
-            posix_spawn_file_actions_adddup2(&actions, nullFile, STDERR_FILENO)
-        }
-
-        var attributes: posix_spawnattr_t?
-        guard posix_spawnattr_init(&attributes) == 0 else { throw MacUpdateError.couldNotInstall }
-        defer { posix_spawnattr_destroy(&attributes) }
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
-
-        let argv = ["/bin/sh", url.path] + arguments
-        let owned = argv.map { strdup($0) }
-        defer { owned.forEach { free($0) } }
-        var cArgs: [UnsafeMutablePointer<CChar>?] = owned.map { UnsafeMutablePointer($0) }
-        cArgs.append(nil)
-
-        var pid: pid_t = 0
-        let spawned = posix_spawn(&pid, "/bin/sh", &actions, &attributes, &cArgs, environ)
-        guard spawned == 0, pid > 0 else { throw MacUpdateError.couldNotInstall }
     }
 }
 
