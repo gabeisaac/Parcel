@@ -1,0 +1,425 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		PAR000000000000000000021 /* ParcelApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = PAR000000000000000000011 /* ParcelApp.swift */; };
+		PAR000000000000000000023 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = PAR000000000000000000013 /* ContentView.swift */; };
+		PAR000000000000000000026 /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = PAR00000000000000000001B /* Brand.swift */; };
+		PAR000000000000000000019 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = PAR00000000000000000001A /* Assets.xcassets */; };
+		PAR000000000000000000024 /* ParcelKit in Frameworks */ = {isa = PBXBuildFile; productRef = PAR000000000000000000005 /* ParcelKit */; };
+		PAR000000000000000000025 /* ParcelCore in Frameworks */ = {isa = PBXBuildFile; productRef = PAR0000000000000000000C3 /* ParcelCore */; };
+		PAR100000000000000000041 /* PhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = PAR100000000000000000031 /* PhoneApp.swift */; };
+		PAR100000000000000000043 /* PhoneRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = PAR100000000000000000033 /* PhoneRootView.swift */; };
+		PAR100000000000000000046 /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = PAR00000000000000000001B /* Brand.swift */; };
+		PAR100000000000000000049 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = PAR100000000000000000036 /* Assets.xcassets */; };
+		PAR100000000000000000051 /* ParcelKit in Frameworks */ = {isa = PBXBuildFile; productRef = PAR1000000000000000000C4 /* ParcelKit */; };
+		PAR100000000000000000052 /* ParcelCore in Frameworks */ = {isa = PBXBuildFile; productRef = PAR1000000000000000000C5 /* ParcelCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		PAR000000000000000000011 /* ParcelApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParcelApp.swift; sourceTree = "<group>"; };
+		PAR000000000000000000013 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		PAR00000000000000000001B /* Brand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Brand.swift; sourceTree = "<group>"; };
+		PAR00000000000000000001A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		PAR000000000000000000020 /* Parcel.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Parcel.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		PAR100000000000000000020 /* Parcel.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Parcel.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		PAR100000000000000000031 /* PhoneApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneApp.swift; sourceTree = "<group>"; };
+		PAR100000000000000000033 /* PhoneRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneRootView.swift; sourceTree = "<group>"; };
+		PAR100000000000000000036 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		PAR100000000000000000037 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		PAR000000000000000000007 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				PAR000000000000000000024 /* ParcelKit in Frameworks */,
+				PAR000000000000000000025 /* ParcelCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		PAR100000000000000000007 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				PAR100000000000000000051 /* ParcelKit in Frameworks */,
+				PAR100000000000000000052 /* ParcelCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		PAR000000000000000000010 = {
+			isa = PBXGroup;
+			children = (
+				PAR000000000000000000014 /* Sources */,
+				PAR000000000000000000015 /* App */,
+				PAR100000000000000000018 /* Phone */,
+				PAR000000000000000000016 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		PAR000000000000000000014 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				PAR000000000000000000017 /* ParcelApp */,
+				PAR100000000000000000017 /* ParcelPhone */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		PAR000000000000000000017 /* ParcelApp */ = {
+			isa = PBXGroup;
+			children = (
+				PAR000000000000000000011 /* ParcelApp.swift */,
+				PAR000000000000000000013 /* ContentView.swift */,
+				PAR00000000000000000001B /* Brand.swift */,
+			);
+			path = ParcelApp;
+			sourceTree = "<group>";
+		};
+		PAR100000000000000000017 /* ParcelPhone */ = {
+			isa = PBXGroup;
+			children = (
+				PAR100000000000000000031 /* PhoneApp.swift */,
+				PAR100000000000000000033 /* PhoneRootView.swift */,
+			);
+			path = ParcelPhone;
+			sourceTree = "<group>";
+		};
+		PAR000000000000000000015 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				PAR00000000000000000001A /* Assets.xcassets */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		PAR100000000000000000018 /* Phone */ = {
+			isa = PBXGroup;
+			children = (
+				PAR100000000000000000036 /* Assets.xcassets */,
+				PAR100000000000000000037 /* Info.plist */,
+			);
+			path = Phone;
+			sourceTree = "<group>";
+		};
+		PAR000000000000000000016 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				PAR000000000000000000020 /* Parcel.app */,
+				PAR100000000000000000020 /* Parcel.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		PAR000000000000000000002 /* Parcel */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = PAR00000000000000000000B /* Build configuration list for PBXNativeTarget "Parcel" */;
+			buildPhases = (
+				PAR000000000000000000006 /* Sources */,
+				PAR000000000000000000007 /* Frameworks */,
+				PAR000000000000000000008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Parcel;
+			packageProductDependencies = (
+				PAR000000000000000000005 /* ParcelKit */,
+				PAR0000000000000000000C3 /* ParcelCore */,
+			);
+			productName = Parcel;
+			productReference = PAR000000000000000000020 /* Parcel.app */;
+			productType = "com.apple.product-type.application";
+		};
+		PAR100000000000000000002 /* ParcelPhone */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = PAR10000000000000000000B /* Build configuration list for PBXNativeTarget "ParcelPhone" */;
+			buildPhases = (
+				PAR100000000000000000006 /* Sources */,
+				PAR100000000000000000007 /* Frameworks */,
+				PAR100000000000000000008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ParcelPhone;
+			packageProductDependencies = (
+				PAR1000000000000000000C4 /* ParcelKit */,
+				PAR1000000000000000000C5 /* ParcelCore */,
+			);
+			productName = Parcel;
+			productReference = PAR100000000000000000020 /* Parcel.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		PAR000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = PAR00000000000000000000A /* Build configuration list for PBXProject "Parcel" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = PAR000000000000000000010;
+			packageReferences = (
+				PAR000000000000000000004 /* XCLocalSwiftPackageReference "." */,
+			);
+			productRefGroup = PAR000000000000000000016 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				PAR000000000000000000002 /* Parcel */,
+				PAR100000000000000000002 /* ParcelPhone */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		PAR000000000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				PAR000000000000000000019 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		PAR100000000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				PAR100000000000000000049 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		PAR000000000000000000006 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				PAR000000000000000000021 /* ParcelApp.swift in Sources */,
+				PAR000000000000000000023 /* ContentView.swift in Sources */,
+				PAR000000000000000000026 /* Brand.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		PAR100000000000000000006 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				PAR100000000000000000041 /* PhoneApp.swift in Sources */,
+				PAR100000000000000000043 /* PhoneRootView.swift in Sources */,
+				PAR100000000000000000046 /* Brand.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		PAR00000000000000000000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		PAR00000000000000000000D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		PAR00000000000000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Parcel.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gabeisaac.Parcel;
+				PRODUCT_NAME = Parcel;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		PAR00000000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Parcel.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gabeisaac.Parcel;
+				PRODUCT_NAME = Parcel;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+		PAR10000000000000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Phone/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gabeisaac.Parcel.phone;
+				PRODUCT_NAME = Parcel;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		PAR10000000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Phone/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gabeisaac.Parcel.phone;
+				PRODUCT_NAME = Parcel;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		PAR00000000000000000000A /* Build configuration list for PBXProject "Parcel" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				PAR00000000000000000000C /* Debug */,
+				PAR00000000000000000000D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		PAR00000000000000000000B /* Build configuration list for PBXNativeTarget "Parcel" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				PAR00000000000000000000E /* Debug */,
+				PAR00000000000000000000F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		PAR10000000000000000000B /* Build configuration list for PBXNativeTarget "ParcelPhone" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				PAR10000000000000000000E /* Debug */,
+				PAR10000000000000000000F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		PAR000000000000000000004 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		PAR000000000000000000005 /* ParcelKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PAR000000000000000000004 /* XCLocalSwiftPackageReference "." */;
+			productName = ParcelKit;
+		};
+		PAR0000000000000000000C3 /* ParcelCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PAR000000000000000000004 /* XCLocalSwiftPackageReference "." */;
+			productName = ParcelCore;
+		};
+		PAR1000000000000000000C4 /* ParcelKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PAR000000000000000000004 /* XCLocalSwiftPackageReference "." */;
+			productName = ParcelKit;
+		};
+		PAR1000000000000000000C5 /* ParcelCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PAR000000000000000000004 /* XCLocalSwiftPackageReference "." */;
+			productName = ParcelCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = PAR000000000000000000001 /* Project object */;
+}

@@ -1,0 +1,16 @@
+.DS_Store
+.build/
+.swiftpm/
+build/
+build-phone/
+build-device/
+build-release/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.moved-aside
+store.json
+store.json.bad
+id_ed25519
+id_ed25519.pub
+*.pem
