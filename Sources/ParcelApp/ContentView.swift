@@ -37,11 +37,9 @@ struct ContentView: View {
         .toolbarColorScheme(.dark, for: .windowToolbar)
         .toolbar { ParcelWindowTitle() }
         .toolbar {
-            if let version = updater.availableVersion {
+            if updater.availableVersion != nil {
                 ToolbarItem(placement: .primaryAction) {
-                    Button(updateButtonTitle) { updater.installOfferedUpdate() }
-                        .disabled(updater.isBusy)
-                        .help("Install Parcel \(version) and restart.")
+                    UpdateToolbarButton()
                 }
             }
         }
@@ -68,6 +66,11 @@ struct ContentView: View {
         }
         .sheet(isPresented: $model.showSettings) {
             SettingsSheet()
+        }
+        .alert("Couldn't update", isPresented: installAlertPresented) {
+            Button("OK") { updater.dismissInstallError() }
+        } message: {
+            Text(updater.installError ?? "")
         }
         .confirmationDialog(sendTitle, isPresented: sendPresented, titleVisibility: .visible) {
             if conflicts.isEmpty {
@@ -612,12 +615,11 @@ struct ContentView: View {
         }
     }
 
-    private var updateButtonTitle: String {
-        switch updater.phase {
-        case .downloading: return "Downloading…"
-        case .installing: return "Installing…"
-        case .idle, .checking: return "Update"
-        }
+    private var installAlertPresented: Binding<Bool> {
+        Binding(
+            get: { updater.installError != nil && !model.showSettings },
+            set: { if !$0 { updater.dismissInstallError() } }
+        )
     }
 
     private var renamePresented: Binding<Bool> {
@@ -818,6 +820,27 @@ private final class TitleWindowView: NSView {
     }
 }
 
+private struct UpdateToolbarButton: View {
+    @EnvironmentObject private var updater: MacUpdater
+
+    var body: some View {
+        Button {
+            updater.installOfferedUpdate()
+        } label: {
+            Text(updater.buttonTitle)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Brand.purple)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .background(Color.white, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(updater.isBusy)
+        .help(updater.status.isEmpty ? "Install Parcel \(updater.availableVersion ?? "") and restart." : updater.status)
+        .accessibilityLabel(updater.buttonTitle)
+    }
+}
+
 private struct SettingsSheet: View {
     @EnvironmentObject private var model: ParcelController
     @EnvironmentObject private var updater: MacUpdater
@@ -838,15 +861,15 @@ private struct SettingsSheet: View {
                 .foregroundStyle(.secondary)
             Button("Check for Updates") { updater.checkFromSettings() }
                 .disabled(updater.isBusy)
-            Text("Looks on GitHub for a newer Mac release. When one is available, Update appears in the toolbar.")
+            Text("Parcel checks when it opens, and once a day if it stays open.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            if updater.phase != .idle, !updater.status.isEmpty {
-                Text(updater.status)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } else if let version = updater.availableVersion {
-                Text("Parcel \(version) is available. Update is in the toolbar.")
+            if let version = updater.availableVersion {
+                Button(updater.buttonTitle) { updater.installOfferedUpdate() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Brand.purple)
+                    .disabled(updater.isBusy)
+                Text(updater.isBusy ? updater.status : "Installs Parcel \(version) and restarts.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else if !updater.status.isEmpty {
@@ -865,6 +888,18 @@ private struct SettingsSheet: View {
         }
         .padding(24)
         .frame(width: 420)
+        .alert("Couldn't update", isPresented: settingsInstallAlert) {
+            Button("OK") { updater.dismissInstallError() }
+        } message: {
+            Text(updater.installError ?? "")
+        }
+    }
+
+    private var settingsInstallAlert: Binding<Bool> {
+        Binding(
+            get: { updater.installError != nil },
+            set: { if !$0 { updater.dismissInstallError() } }
+        )
     }
 
     private var appearance: Binding<AppAppearance> {

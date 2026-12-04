@@ -15,14 +15,14 @@ The folder is named Parcel and lives in the computer's home directory. A passwor
 - Look at a file without saving it as a download. Done closes the preview. Download a file, or a whole folder. On the Mac, drag a file out to the Desktop. A folder is packed for the transfer and saved as a folder. That packed copy is not left on the computer. Rename or delete asks first.
 - Unzip an archive in the folder. If the computer does not have unzip, Parcel can install it. The password is used once and is not saved.
 - Leave the window closed. The menu bar is still there. Quit is what actually quits. Settings can hide the menu bar icon.
-- On the Mac, Parcel checks GitHub for a newer release. When one is available, Update appears in the toolbar.
+- On the Mac, Parcel checks for an update when it opens, and once a day if it stays open. When one is available, Update appears on the title bar and in Settings.
 - Use the same folder on iPhone. The phone keeps its own list and its own key. Copy the computer from the Mac and paste it on the phone, then type the password there. Keep the app open until the send finishes. Downloads go to Files.
 
 ## Download
 
-The Mac app needs macOS 14 or later. Download [Parcel 1.5](https://github.com/gabeisaac/Parcel/releases/latest), unzip it, and move `Parcel.app` to Applications. The app is ad-hoc signed.
+The Mac app needs macOS 14 or later. Download [Parcel 1.6](https://github.com/gabeisaac/Parcel/releases/latest), unzip it, and move `Parcel.app` to Applications. The app is ad-hoc signed.
 
-The iPhone app needs iOS 17 or later. Install Parcel 1.5 from [Shrimpweb Repo](https://shrimpweb.com/altstore/) with AltStore or SideStore:
+The iPhone app needs iOS 17 or later. Install Parcel 1.6 from [Shrimpweb Repo](https://shrimpweb.com/altstore/) with AltStore or SideStore:
 
 - [Add to AltStore](altstore://source?url=https%3A%2F%2Fshrimpweb.com%2Faltstore%2Fapps.json)
 - [Add to SideStore](sidestore://source?url=https%3A%2F%2Fshrimpweb.com%2Faltstore%2Fapps.json)

@@ -34,8 +34,17 @@ enum UpdatePhase: Equatable {
 final class MacUpdater: ObservableObject {
     @Published private(set) var availableVersion: String?
     @Published private(set) var status = ""
+    @Published private(set) var installError: String?
     @Published private(set) var isBusy = false
     @Published private(set) var phase: UpdatePhase = .idle
+
+    var buttonTitle: String {
+        switch phase {
+        case .downloading: return "Downloading…"
+        case .installing: return "Installing…"
+        case .idle, .checking: return "Update"
+        }
+    }
 
     private let session: URLSession
     private let redirectGate: UpdateRedirectGate
@@ -43,8 +52,10 @@ final class MacUpdater: ObservableObject {
     private var started = false
     private var dayTimer: Timer?
     private var activeObserver: NSObjectProtocol?
+    private var updateTask: Task<Void, Never>?
 
     private let lastCheckKey = "Parcel.lastUpdateCheck"
+    private let lastAttemptKey = "Parcel.lastUpdateAttempt"
     private let offeredVersionKey = "Parcel.offeredUpdateVersion"
 
     init(defaults: UserDefaults = .standard) {
@@ -77,29 +88,49 @@ final class MacUpdater: ObservableObject {
 
     func checkFromSettings() {
         guard !isBusy else { return }
-        recordCheck()
+        installError = nil
         isBusy = true
         phase = .checking
         status = "Checking…"
-        Task { await finishLook(announce: true) }
+        runUpdateTask { await self.finishLook(announce: true) }
     }
 
     func installOfferedUpdate() {
-        guard !isBusy, availableVersion != nil else { return }
+        guard !isBusy, let version = availableVersion else { return }
+        installError = nil
+        guard (try? requireApplicationsCopy()) != nil else {
+            let message = MacUpdateError.needsApplicationsFolder.localizedDescription
+            status = message
+            installError = message
+            return
+        }
         isBusy = true
         phase = .downloading
-        status = "Downloading \(availableVersion ?? "")…"
-        Task { await finishInstall() }
+        status = "Downloading \(version)…"
+        runUpdateTask { await self.finishInstall() }
+    }
+
+    func dismissInstallError() {
+        installError = nil
+    }
+
+    /// The button's own task is cancelled when its title changes. A detached task keeps the download going.
+    private func runUpdateTask(_ body: @escaping @MainActor () async -> Void) {
+        updateTask = Task.detached { @MainActor in
+            await body()
+        }
     }
 
     private func checkIfDue() {
         guard !isBusy else { return }
         restoreOffer()
-        guard UpdateSchedule.isDue(lastCheck: lastCheckDate, now: Date()) else { return }
-        recordCheck()
+        let now = Date()
+        guard UpdateSchedule.isDue(lastCheck: lastCheckDate, now: now) else { return }
+        if let lastAttemptDate, now.timeIntervalSince(lastAttemptDate) < 60 * 60 { return }
+        defaults.set(now.timeIntervalSince1970, forKey: lastAttemptKey)
         isBusy = true
         phase = .checking
-        Task { await finishLook(announce: false) }
+        runUpdateTask { await self.finishLook(announce: false) }
     }
 
     private func finishLook(announce: Bool) async {
@@ -111,6 +142,7 @@ final class MacUpdater: ObservableObject {
         }
         do {
             let release = try await fetchRelease()
+            recordCheck()
             let current = currentVersion
             if AppUpdate.isNewer(release.version, than: current) {
                 rememberOffer(release.version)
@@ -158,14 +190,19 @@ final class MacUpdater: ObservableObject {
             willRestart = true
             NSApp.terminate(nil)
         } catch let error as MacUpdateError {
-            status = error.localizedDescription
+            failInstall(error.localizedDescription)
         } catch let error as AppUpdateError {
-            status = error == .noRelease
+            failInstall(error == .noRelease
                 ? MacUpdateError.noMacDownload.localizedDescription
-                : MacUpdateError.unreachable.localizedDescription
+                : MacUpdateError.unreachable.localizedDescription)
         } catch {
-            status = MacUpdateError.unreachable.localizedDescription
+            failInstall(MacUpdateError.unreachable.localizedDescription)
         }
+    }
+
+    private func failInstall(_ message: String) {
+        status = message
+        installError = message
     }
 
     private var currentVersion: String {
@@ -173,7 +210,15 @@ final class MacUpdater: ObservableObject {
     }
 
     private var lastCheckDate: Date? {
-        let interval = defaults.double(forKey: lastCheckKey)
+        storedDate(lastCheckKey)
+    }
+
+    private var lastAttemptDate: Date? {
+        storedDate(lastAttemptKey)
+    }
+
+    private func storedDate(_ key: String) -> Date? {
+        let interval = defaults.double(forKey: key)
         guard interval > 0 else { return nil }
         return Date(timeIntervalSince1970: interval)
     }
@@ -258,11 +303,24 @@ final class MacUpdater: ObservableObject {
         return kept
     }
 
-    private func install(zip: URL, expectedVersion: String) async throws {
-        let destination = Bundle.main.bundleURL
-        if destination.path.contains("/AppTranslocation/") || !FileManager.default.isWritableFile(atPath: destination.deletingLastPathComponent().path) {
+    private func requireApplicationsCopy() throws -> URL {
+        let app = Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath()
+        if app.path.contains("/AppTranslocation/") {
             throw MacUpdateError.needsApplicationsFolder
         }
+        let parent = app.deletingLastPathComponent()
+        let allowed = [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
+        ].map { $0.standardizedFileURL.resolvingSymlinksInPath() }
+        guard allowed.contains(parent), FileManager.default.isWritableFile(atPath: parent.path) else {
+            throw MacUpdateError.needsApplicationsFolder
+        }
+        return app
+    }
+
+    private func install(zip: URL, expectedVersion: String) async throws {
+        let destination = try requireApplicationsCopy()
         let app = try await Task.detached {
             try MacUpdater.unpack(zip: zip, expectedVersion: expectedVersion)
         }.value
