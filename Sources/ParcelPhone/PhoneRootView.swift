@@ -438,12 +438,19 @@ private struct PhoneComputerView: View {
             Text("No matches.")
                 .foregroundStyle(.secondary)
             Spacer()
+                .contentShape(Rectangle())
+                .onTapGesture { dismissKeyboard() }
         case .ready:
             List(shownFiles) { file in
                 fileLabel(file)
             }
             .listStyle(.plain)
+            .scrollDismissesKeyboard(.immediately)
         }
+    }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private var shownFiles: [RemoteFile] {
