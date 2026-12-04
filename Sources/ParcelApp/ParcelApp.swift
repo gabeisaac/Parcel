@@ -6,13 +6,16 @@ import SwiftUI
 struct ParcelMacApp: App {
     @NSApplicationDelegateAdaptor(ParcelDelegate.self) private var delegate
     @StateObject private var model = ParcelController()
+    @StateObject private var updater = MacUpdater()
 
     var body: some Scene {
         WindowGroup(id: "main") {
             ContentView()
                 .environmentObject(model)
+                .environmentObject(updater)
                 .frame(minWidth: 860, minHeight: 560)
                 .preferredColorScheme(scheme)
+                .onAppear { updater.startAutomaticChecks() }
         }
         .commands {
             CommandGroup(replacing: .newItem) {

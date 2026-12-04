@@ -25,6 +25,8 @@ public final class ParcelController: ObservableObject {
     @Published public private(set) var computers: [Computer] = []
     @Published public var selectedID: UUID?
     @Published public private(set) var files: [RemoteFile] = []
+    /// Folders opened inside the Parcel folder, from the top down.
+    @Published public private(set) var place: [String] = []
     @Published public private(set) var listState: ListState = .idle
     @Published public private(set) var banner: String?
     @Published public private(set) var busy = false
@@ -128,6 +130,22 @@ public final class ParcelController: ObservableObject {
         }
     }
 
+    public func clearPlace() {
+        place = []
+    }
+
+    public func openFolder(_ file: RemoteFile) {
+        guard file.isDirectory, !busy, FolderRules.fileName(file.name) != nil else { return }
+        place.append(file.name)
+        refresh()
+    }
+
+    public func showPlace(_ depth: Int) {
+        guard !busy, depth >= 0, depth < place.count else { return }
+        place = Array(place.prefix(depth))
+        refresh()
+    }
+
     public func refresh() {
         guard let computer = selectedComputer else { return }
         perform { [self] in
@@ -207,7 +225,7 @@ public final class ParcelController: ObservableObject {
             for file in chosen {
                 try Task.checkCancellation()
                 activity = "Sending \(file.name)"
-                try await session.upload(computer: computer, keyPath: sshKeyPath, file: file)
+                try await session.upload(computer: computer, keyPath: sshKeyPath, file: file, relativePath: place)
             }
             try await reload(computer)
             banner = "Sent"
@@ -215,15 +233,34 @@ public final class ParcelController: ObservableObject {
     }
 
     public func download(_ file: RemoteFile, to destination: URL) {
-        guard let computer = selectedComputer, !file.isDirectory else { return }
+        guard let computer = selectedComputer else { return }
+        let place = place
+        let directory = file.isDirectory
+        let scoped = destination.startAccessingSecurityScopedResource()
+        guard !busy else {
+            if scoped { destination.stopAccessingSecurityScopedResource() }
+            return
+        }
         perform { [self] in
+            defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
             activity = "Downloading \(file.name)"
-            try await session.download(
-                computer: computer,
-                keyPath: sshKeyPath,
-                fileName: file.name,
-                to: destination
-            )
+            if directory {
+                try await session.downloadDirectory(
+                    computer: computer,
+                    keyPath: sshKeyPath,
+                    fileName: file.name,
+                    relativePath: place,
+                    to: destination
+                )
+            } else {
+                try await session.download(
+                    computer: computer,
+                    keyPath: sshKeyPath,
+                    fileName: file.name,
+                    relativePath: place,
+                    to: destination
+                )
+            }
             banner = "Saved \(file.name)"
         }
     }
@@ -236,17 +273,63 @@ public final class ParcelController: ObservableObject {
         perform { [self] in
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             activity = "Opening \(file.name)"
-            try await session.download(computer: computer, keyPath: sshKeyPath, fileName: file.name, to: destination)
+            try await session.download(computer: computer, keyPath: sshKeyPath, fileName: file.name, relativePath: place, to: destination)
             previewURL = destination
         }
     }
 
-    public func delete(_ file: RemoteFile) {
-        guard let computer = selectedComputer, !file.isDirectory else { return }
+    public var canInstallUnzip: Bool {
+        banner == "Failed. \(ArchiveCommand.missingUnzip)"
+    }
+
+    public func installUnzip(password: String) {
+        guard let computer = selectedComputer else { return }
+        perform { [self] in
+            activity = "Installing unzip"
+            try await session.installUnzip(computer: computer, keyPath: sshKeyPath, password: password)
+            banner = "Unzip is installed."
+        }
+    }
+
+    public func createFolder(named name: String) {
+        guard let computer = selectedComputer else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard FolderRules.fileName(trimmed) != nil else {
+            banner = "That folder name cannot be used."
+            return
+        }
+        perform { [self] in
+            activity = "Creating \(trimmed)"
+            try await session.makeFolder(computer: computer, keyPath: sshKeyPath, name: trimmed, relativePath: place)
+            try await reload(computer)
+            banner = "Created \(trimmed)"
+        }
+    }
+
+    public func unzip(_ file: RemoteFile) {
+        guard let computer = selectedComputer, !file.isDirectory, FolderRules.archiveKind(file.name) != nil else { return }
         let name = file.name
         perform { [self] in
+            activity = "Unzipping \(name)"
+            try await session.unzip(computer: computer, keyPath: sshKeyPath, fileName: name, relativePath: place)
+            try await reload(computer)
+            banner = "Unzipped \(name)"
+        }
+    }
+
+    public func delete(_ file: RemoteFile) {
+        guard let computer = selectedComputer else { return }
+        let name = file.name
+        let directory = file.isDirectory
+        perform { [self] in
             activity = "Deleting \(name)"
-            try await session.remove(computer: computer, keyPath: sshKeyPath, fileName: name)
+            try await session.remove(
+                computer: computer,
+                keyPath: sshKeyPath,
+                fileName: name,
+                relativePath: place,
+                isDirectory: directory
+            )
             try await reload(computer)
             if files.contains(where: { $0.name == name }) {
                 throw ParcelTransferError.failed("Couldn't delete \(name).")
@@ -267,12 +350,30 @@ public final class ParcelController: ObservableObject {
         listState = .loading
         let acceptNew = acceptNewOnce
         acceptNewOnce = false
+        let opened = place
         do {
-            let listed = try await session.list(computer: computer, keyPath: sshKeyPath, acceptNew: acceptNew)
-            guard selectedID == computer.id else { return }
+            let listed = try await session.list(
+                computer: computer,
+                keyPath: sshKeyPath,
+                acceptNew: acceptNew,
+                relativePath: opened
+            )
+            guard selectedID == computer.id, place == opened else { return }
             files = listed
             listState = .ready
             hostKeyProblem = nil
+        } catch let error as ParcelTransferError where error == .failed("That folder is no longer there.") && !opened.isEmpty && place == opened {
+            place = Array(opened.dropLast())
+            let listed = try await session.list(
+                computer: computer,
+                keyPath: sshKeyPath,
+                acceptNew: false,
+                relativePath: place
+            )
+            guard selectedID == computer.id else { return }
+            files = listed
+            listState = .ready
+            throw error
         } catch is CancellationError {
             if listState == .loading {
                 listState = files.isEmpty ? .idle : .ready

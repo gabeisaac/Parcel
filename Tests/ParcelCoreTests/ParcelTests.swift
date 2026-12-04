@@ -114,4 +114,206 @@ final class ParcelTests: XCTestCase {
         XCTAssertTrue(decoded.settings.showMenuBar)
         try? FileManager.default.removeItem(at: folder)
     }
+
+    func testASubfolderAndAnArchiveStayNamed() {
+        XCTAssertEqual(FolderRules.located(root: "Parcel", place: ["Photos", "June"]), "Parcel/Photos/June")
+        XCTAssertNil(FolderRules.located(root: "Parcel", place: ["../secret"]))
+        XCTAssertEqual(FolderRules.archiveKind("Notes.zip"), .zip)
+        XCTAssertEqual(FolderRules.archiveKind("Box.TAR.GZ"), .tarGz)
+        XCTAssertEqual(FolderRules.archiveKind("page.gz"), .gzip)
+        XCTAssertEqual(FolderRules.archiveKind("Photos.7z"), .sevenZip)
+        XCTAssertNil(FolderRules.archiveKind("page.txt"))
+        XCTAssertEqual(FolderRules.expandedName("page.gz", kind: .gzip), "page")
+        XCTAssertNil(FolderRules.expandedName(".hidden.gz", kind: .gzip))
+        let quoted = ArchiveCommand.extract(folder: "Parcel/Photos", file: "it's.zip", kind: .zip)
+        XCTAssertTrue(quoted?.contains("'it'\\''s.zip'") == true)
+        XCTAssertNil(ArchiveCommand.extract(folder: "../Parcel", file: "a.zip", kind: .zip))
+        XCTAssertNil(ArchiveCommand.extract(folder: "Parcel", file: "notes.txt", kind: .zip))
+        XCTAssertTrue(quoted?.contains("find . -depth \\( -name '__MACOSX'") == true)
+        XCTAssertEqual(ArchiveCommand.removeFolder(path: "Parcel/Photos"), "set -f\nrm -rf -- 'Parcel/Photos'")
+        XCTAssertNil(ArchiveCommand.removeFolder(path: "../secret"))
+        let archive = "/tmp/parcel-download-AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE.tar.gz"
+        let packed = ArchiveCommand.packFolder(folder: "Parcel/Photos", name: "June", archive: archive)
+        XCTAssertTrue(packed?.contains("tar -czf '/tmp/parcel-download-AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE.tar.gz' -- 'June'") == true)
+        XCTAssertTrue(packed?.contains("cd -- 'Parcel/Photos'") == true)
+        XCTAssertNil(ArchiveCommand.packFolder(folder: "Parcel", name: "June", archive: "Parcel/June.tar.gz"))
+        XCTAssertNil(ArchiveCommand.removeTemporaryArchive("Parcel/June.tar.gz"))
+    }
+
+    func testAFolderDownloadPacksOutsideTheParcelFolder() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = home.appendingPathComponent("Parcel")
+        let photos = folder.appendingPathComponent("June")
+        try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try Data("hello".utf8).write(to: photos.appendingPathComponent("note.txt"))
+        let archive = "/tmp/parcel-download-\(UUID().uuidString).tar.gz"
+        defer { try? FileManager.default.removeItem(atPath: archive) }
+        guard let command = ArchiveCommand.packFolder(folder: "Parcel", name: "June", archive: archive) else {
+            return XCTFail("Expected a pack command")
+        }
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.currentDirectoryURL = home
+        shell.arguments = ["-c", command]
+        try shell.run()
+        shell.waitUntilExit()
+        XCTAssertEqual(shell.terminationStatus, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: archive))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("June.tar.gz").path))
+        let listing = Process()
+        listing.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        listing.arguments = ["-tzf", archive]
+        let pipe = Pipe()
+        listing.standardOutput = pipe
+        try listing.run()
+        listing.waitUntilExit()
+        let names = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        XCTAssertTrue(names.contains("June/note.txt"))
+        guard let cleanup = ArchiveCommand.removeTemporaryArchive(archive) else {
+            return XCTFail("Expected a cleanup command")
+        }
+        let remove = Process()
+        remove.executableURL = URL(fileURLWithPath: "/bin/sh")
+        remove.arguments = ["-c", cleanup]
+        try remove.run()
+        remove.waitUntilExit()
+        XCTAssertEqual(remove.terminationStatus, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: archive))
+    }
+
+    func testUnzipExtractsInsideTheFolderAndRefusesAPathEscape() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = home.appendingPathComponent("Parcel")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try Data("hello".utf8).write(to: folder.appendingPathComponent("note.txt"))
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zip.currentDirectoryURL = folder
+        zip.arguments = ["-q", "notes.zip", "note.txt"]
+        try zip.run()
+        zip.waitUntilExit()
+        XCTAssertEqual(zip.terminationStatus, 0)
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("note.txt"))
+        let extra = Process()
+        extra.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        extra.currentDirectoryURL = folder
+        extra.arguments = ["-c", """
+        import zipfile
+        z = zipfile.ZipFile('notes.zip', 'a')
+        z.writestr('__MACOSX/._note.txt', 'junk')
+        z.writestr('_MACOSX/extra.txt', 'junk')
+        z.writestr('._note.txt', 'junk')
+        z.close()
+        """]
+        try extra.run()
+        extra.waitUntilExit()
+        XCTAssertEqual(extra.terminationStatus, 0)
+
+        guard let command = ArchiveCommand.extract(folder: "Parcel", file: "notes.zip", kind: .zip) else {
+            return XCTFail("Expected an unzip command")
+        }
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.currentDirectoryURL = home
+        shell.arguments = ["-c", command]
+        try shell.run()
+        shell.waitUntilExit()
+        XCTAssertEqual(shell.terminationStatus, 0)
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("note.txt")), "hello")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("__MACOSX").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("_MACOSX").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("._note.txt").path))
+
+        let python = Process()
+        python.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        python.currentDirectoryURL = folder
+        python.arguments = ["-c", "import zipfile; z=zipfile.ZipFile('bad.zip','w'); z.writestr('../escape.txt','nope'); z.close()"]
+        try python.run()
+        python.waitUntilExit()
+        XCTAssertEqual(python.terminationStatus, 0)
+        guard let bad = ArchiveCommand.extract(folder: "Parcel", file: "bad.zip", kind: .zip) else {
+            return XCTFail("Expected a command for the bad archive")
+        }
+        let refuse = Process()
+        refuse.executableURL = URL(fileURLWithPath: "/bin/sh")
+        refuse.currentDirectoryURL = home
+        refuse.arguments = ["-c", bad]
+        try refuse.run()
+        refuse.waitUntilExit()
+        XCTAssertNotEqual(refuse.terminationStatus, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent("escape.txt").path))
+    }
+
+    func testTheUnzipInstallQuotesThePasswordAndDoesNotSaveIt() {
+        let command = ArchiveCommand.installUnzip(password: "it's secret")
+        XCTAssertTrue(command.contains("password='it'\\''s secret'"))
+        XCTAssertTrue(command.contains("sudo -S -p \"\""))
+        XCTAssertFalse(command.contains("password=it's secret"))
+        let blank = ArchiveCommand.installUnzip(password: "")
+        XCTAssertTrue(blank.contains("password=''"))
+        XCTAssertTrue(blank.contains("sudo -n \"$@\""))
+    }
+
+    func testAnUpdateCheckIsDueOnceEachDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 9))!
+        let evening = calendar.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 23))!
+        let nextDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 0, minute: 1))!
+        XCTAssertTrue(UpdateSchedule.isDue(lastCheck: nil, now: morning, calendar: calendar))
+        XCTAssertFalse(UpdateSchedule.isDue(lastCheck: morning, now: evening, calendar: calendar))
+        XCTAssertTrue(UpdateSchedule.isDue(lastCheck: evening, now: nextDay, calendar: calendar))
+    }
+
+    func testTheSameVersionIsNotNewer() {
+        XCTAssertFalse(AppUpdate.isNewer("1.0.0", than: "1.0"))
+        XCTAssertFalse(AppUpdate.isNewer("1.0", than: "1.0.0"))
+        XCTAssertTrue(AppUpdate.sameVersion("v1.0.0", "1.0"))
+    }
+
+    func testALaterVersionIsNewer() {
+        XCTAssertTrue(AppUpdate.isNewer("1.0.1", than: "1.0.0"))
+        XCTAssertTrue(AppUpdate.isNewer("1.10", than: "1.2"))
+        XCTAssertFalse(AppUpdate.isNewer("1.2", than: "1.10"))
+        XCTAssertFalse(AppUpdate.isNewer("not-a-version", than: "1.0"))
+    }
+
+    func testAStableMacReleaseIsAccepted() throws {
+        let release = try AppUpdate.macRelease(from: Data(parcelReleaseJSON.utf8))
+        XCTAssertEqual(release.version, "1.0.1")
+        XCTAssertEqual(release.assetURL.absoluteString, "https://github.com/gabeisaac/Parcel/releases/download/1.0.1/Parcel-mac.zip")
+    }
+
+    func testAPrereleaseOrForeignDownloadIsRefused() {
+        XCTAssertThrowsError(try AppUpdate.macRelease(from: Data(parcelReleaseJSON.replacingOccurrences(of: "\"prerelease\": false", with: "\"prerelease\": true").utf8))) { error in
+            XCTAssertEqual(error as? AppUpdateError, .noRelease)
+        }
+        let foreign = parcelReleaseJSON.replacingOccurrences(
+            of: "https://github.com/gabeisaac/Parcel/releases/download/1.0.1/Parcel-mac.zip",
+            with: "https://example.com/Parcel-mac.zip"
+        )
+        XCTAssertThrowsError(try AppUpdate.macRelease(from: Data(foreign.utf8))) { error in
+            XCTAssertEqual(error as? AppUpdateError, .noRelease)
+        }
+    }
 }
+
+private let parcelReleaseJSON = """
+{
+  "tag_name": "1.0.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+    {
+      "name": "notes.txt",
+      "browser_download_url": "https://github.com/gabeisaac/Parcel/releases/download/1.0.1/notes.txt"
+    },
+    {
+      "name": "Parcel-mac.zip",
+      "browser_download_url": "https://github.com/gabeisaac/Parcel/releases/download/1.0.1/Parcel-mac.zip"
+    }
+  ]
+}
+"""

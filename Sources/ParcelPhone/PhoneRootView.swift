@@ -106,11 +106,26 @@ private struct PhoneComputerView: View {
     @State private var revokeOnRemove = false
     @State private var replacing: RemoteFile?
     @State private var pendingDelete: RemoteFile?
+    @State private var pendingUnzip: RemoteFile?
+    @State private var makingFolder = false
+    @State private var folderName = ""
+    @State private var installingUnzip = false
+    @State private var unzipPassword = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let banner = model.banner {
-                Text(banner).font(.callout).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Text(banner).foregroundStyle(.secondary)
+                    if model.canInstallUnzip {
+                        Button("Install unzip") {
+                            unzipPassword = ""
+                            installingUnzip = true
+                        }
+                        .disabled(model.busy)
+                    }
+                }
+                .font(.callout)
             }
             if let activity = model.activity {
                 HStack {
@@ -129,10 +144,19 @@ private struct PhoneComputerView: View {
                 .disabled(model.busy)
                 Button("File") { choosing = true }
                     .disabled(model.busy)
+                Button {
+                    folderName = ""
+                    makingFolder = true
+                } label: {
+                    Image(systemName: "folder.badge.plus")
+                }
+                .accessibilityLabel("New Folder")
+                .disabled(model.busy)
                 Spacer()
                 Button("Refresh") { model.refresh() }
                     .disabled(model.busy)
             }
+            folderPath
             fileList
             Text("Keep Parcel open until the send finishes.")
                 .font(.caption)
@@ -155,8 +179,45 @@ private struct PhoneComputerView: View {
             }
         }
         .onAppear {
-            model.selectedID = computer.id
+            if model.selectedID != computer.id {
+                model.clearPlace()
+                model.selectedID = computer.id
+            }
             if !model.busy { model.refresh() }
+        }
+        .alert("New folder", isPresented: $makingFolder) {
+            TextField("Name", text: $folderName)
+            Button("Create") {
+                model.createFolder(named: folderName)
+                folderName = ""
+            }
+            Button("Cancel", role: .cancel) { folderName = "" }
+        } message: {
+            Text("Creates it in this folder.")
+        }
+        .sheet(isPresented: $installingUnzip) {
+            NavigationStack {
+                Form {
+                    SecureField("Password", text: $unzipPassword)
+                    Text("The password is used once and is not saved. Leave it blank if this computer does not ask for one.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .navigationTitle("Install unzip")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { installingUnzip = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Install") {
+                            model.installUnzip(password: unzipPassword)
+                            unzipPassword = ""
+                            installingUnzip = false
+                        }
+                    }
+                }
+            }
         }
         .onChange(of: photo) { item in
             guard let item else { return }
@@ -193,7 +254,9 @@ private struct PhoneComputerView: View {
             }
             Button("Cancel", role: .cancel) { model.pendingSend = nil }
         } message: {
-            Text(conflicts.isEmpty ? "They go in the Parcel folder." : "Some files are already in the folder.")
+            Text(conflicts.isEmpty
+                 ? (model.place.isEmpty ? "They go in the Parcel folder." : "They go in this folder.")
+                 : "Some files are already in the folder.")
         }
         .confirmationDialog("Delete \(pendingDelete?.name ?? "this file")?", isPresented: deletePresented, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -202,7 +265,18 @@ private struct PhoneComputerView: View {
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: {
-            Text("Removes it from the Parcel folder. This cannot be undone.")
+            Text(pendingDelete?.isDirectory == true
+                 ? "Removes this folder and everything inside it. This cannot be undone."
+                 : "Removes it from this folder. This cannot be undone.")
+        }
+        .confirmationDialog("Unzip \(pendingUnzip?.name ?? "this file")?", isPresented: unzipPresented, titleVisibility: .visible) {
+            Button("Unzip") {
+                if let pendingUnzip { model.unzip(pendingUnzip) }
+                pendingUnzip = nil
+            }
+            Button("Cancel", role: .cancel) { pendingUnzip = nil }
+        } message: {
+            Text("Extracts it into this folder. Files with the same name will be replaced.")
         }
         .sheet(item: previewItem) { item in
             PhonePreview(url: item.url)
@@ -249,28 +323,12 @@ private struct PhoneComputerView: View {
             Text(message).foregroundStyle(.secondary)
             Spacer()
         case .ready where model.files.isEmpty:
-            Text("Nothing in the Parcel folder yet.").foregroundStyle(.secondary)
+            Text(model.place.isEmpty ? "Nothing in the Parcel folder yet." : "Nothing in this folder yet.")
+                .foregroundStyle(.secondary)
             Spacer()
         case .ready:
             List(model.files) { file in
-                HStack {
-                    Image(systemName: file.isDirectory ? "folder" : "doc")
-                    VStack(alignment: .leading) {
-                        Text(file.name)
-                        Text(file.isDirectory ? "Folder" : ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if file.isDirectory {
-                        Text("Can't open yet").font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        fileButton("View", systemImage: "eye") { model.view(file) }
-                        fileButton("Download", systemImage: "square.and.arrow.down") { download(file) }
-                        fileButton("Delete", systemImage: "trash", role: .destructive) { pendingDelete = file }
-                    }
-                }
-                .disabled(file.isDirectory || model.busy)
+                fileLabel(file)
             }
             .listStyle(.plain)
         }
@@ -309,6 +367,79 @@ private struct PhoneComputerView: View {
         return "Send \(pending.files.count) files?"
     }
 
+    private var folderPath: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                if !model.place.isEmpty {
+                    Button { model.showPlace(model.place.count - 1) } label: {
+                        Image(systemName: "chevron.left")
+                    }
+                    .disabled(model.busy)
+                }
+                pathButton(computer.folder, depth: 0)
+                ForEach(Array(model.place.enumerated()), id: \.offset) { index, name in
+                    Image(systemName: "chevron.right")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    pathButton(name, depth: index + 1)
+                }
+            }
+            .font(.callout)
+        }
+    }
+
+    private func pathButton(_ title: String, depth: Int) -> some View {
+        Button(title) { model.showPlace(depth) }
+            .disabled(model.busy || depth == model.place.count)
+    }
+
+    private func fileLabel(_ file: RemoteFile) -> some View {
+        HStack {
+            if file.isDirectory {
+                Button { model.openFolder(file) } label: {
+                    HStack {
+                        fileTitle(file)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .disabled(model.busy)
+                fileButton("Download", systemImage: "square.and.arrow.down") { download(file) }
+                fileButton("Delete", systemImage: "trash", role: .destructive) { pendingDelete = file }
+            } else {
+                fileTitle(file)
+                Spacer()
+                if FolderRules.archiveKind(file.name) != nil {
+                    fileButton("Unzip", systemImage: "archivebox") { pendingUnzip = file }
+                }
+                fileButton("View", systemImage: "eye") { model.view(file) }
+                fileButton("Download", systemImage: "square.and.arrow.down") { download(file) }
+                fileButton("Delete", systemImage: "trash", role: .destructive) { pendingDelete = file }
+            }
+        }
+    }
+
+    private func fileTitle(_ file: RemoteFile) -> some View {
+        HStack {
+            Image(systemName: file.isDirectory ? "folder" : "doc")
+            VStack(alignment: .leading) {
+                Text(file.name)
+                Text(file.isDirectory ? "Folder" : ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var unzipPresented: Binding<Bool> {
+        Binding(get: { pendingUnzip != nil }, set: { if !$0 { pendingUnzip = nil } })
+    }
+
     private func fileButton(
         _ title: String,
         systemImage: String,
@@ -324,7 +455,6 @@ private struct PhoneComputerView: View {
     }
 
     private func download(_ file: RemoteFile) {
-        guard !file.isDirectory else { return }
         let destination = ParcelController.documentsDirectory().appendingPathComponent(file.name)
         if FileManager.default.fileExists(atPath: destination.path) {
             replacing = file

@@ -66,14 +66,21 @@ public final class ParcelSession: @unchecked Sendable {
         }
     }
 
-    public func list(computer: Computer, keyPath: String, acceptNew: Bool) async throws -> [RemoteFile] {
-        guard let folder = FolderRules.normalizedFolder(computer.folder) else {
+    public func list(computer: Computer, keyPath: String, acceptNew: Bool, relativePath: [String]) async throws -> [RemoteFile] {
+        guard let root = FolderRules.normalizedFolder(computer.folder),
+              let folder = FolderRules.located(root: root, place: relativePath) else {
             throw ParcelTransferError.failed("Enter a folder inside the home directory.")
         }
         return try await withClient(computer, acceptNew: acceptNew, password: nil, keyPath: keyPath) { client in
             try await self.withQuietSFTP(client) { sftp in
-                try await self.prepare(folder: folder, sftp: sftp)
-                let names = try await sftp.listDirectory(atPath: folder)
+                try await self.prepare(folder: root, sftp: sftp)
+                let names: [SFTPMessage.Name]
+                do {
+                    names = try await sftp.listDirectory(atPath: folder)
+                } catch {
+                    if relativePath.isEmpty { throw error }
+                    throw ParcelTransferError.failed("That folder is no longer there.")
+                }
                 let entries = names.flatMap(\.components).map { component in
                     RawEntry(
                         name: component.filename,
@@ -88,8 +95,10 @@ public final class ParcelSession: @unchecked Sendable {
         }
     }
 
-    public func upload(computer: Computer, keyPath: String, file: OutgoingFile) async throws {
-        guard let remote = FolderRules.childPath(folder: computer.folder, file: file.name) else {
+    public func upload(computer: Computer, keyPath: String, file: OutgoingFile, relativePath: [String]) async throws {
+        guard let root = FolderRules.normalizedFolder(computer.folder),
+              let folder = FolderRules.located(root: root, place: relativePath),
+              let remote = FolderRules.childPath(folder: folder, file: file.name) else {
             throw ParcelTransferError.failed("That file name cannot be sent.")
         }
         let handle = try FileHandle(forReadingFrom: file.url)
@@ -120,19 +129,33 @@ public final class ParcelSession: @unchecked Sendable {
         }
     }
 
-    public func remove(computer: Computer, keyPath: String, fileName: String) async throws {
-        guard let remote = FolderRules.childPath(folder: computer.folder, file: fileName) else {
+    public func remove(computer: Computer, keyPath: String, fileName: String, relativePath: [String], isDirectory: Bool) async throws {
+        guard let root = FolderRules.normalizedFolder(computer.folder),
+              let folder = FolderRules.located(root: root, place: relativePath),
+              let remote = FolderRules.childPath(folder: folder, file: fileName) else {
             throw ParcelTransferError.failed("That file cannot be deleted.")
         }
         try await withClient(computer, acceptNew: false, password: nil, keyPath: keyPath) { client in
+            if isDirectory {
+                guard let command = ArchiveCommand.removeFolder(path: remote) else {
+                    throw ParcelTransferError.failed("That folder cannot be deleted.")
+                }
+                let result = try await self.run(command, on: client)
+                guard result.exitCode == 0 else {
+                    throw ParcelTransferError.failed(Self.firstLine(result.stderr) ?? "Couldn't delete \(fileName).")
+                }
+                return
+            }
             try await self.withQuietSFTP(client) { sftp in
                 try await sftp.remove(at: remote)
             }
         }
     }
 
-    public func download(computer: Computer, keyPath: String, fileName: String, to destination: URL) async throws {
-        guard let remote = FolderRules.childPath(folder: computer.folder, file: fileName) else {
+    public func download(computer: Computer, keyPath: String, fileName: String, relativePath: [String], to destination: URL) async throws {
+        guard let root = FolderRules.normalizedFolder(computer.folder),
+              let folder = FolderRules.located(root: root, place: relativePath),
+              let remote = FolderRules.childPath(folder: folder, file: fileName) else {
             throw ParcelTransferError.failed("That file cannot be downloaded.")
         }
         let partial = PartialFile.url(for: destination)
@@ -142,27 +165,7 @@ public final class ParcelSession: @unchecked Sendable {
         do {
             try await withClient(computer, acceptNew: false, password: nil, keyPath: keyPath) { client in
                 try await self.withQuietSFTP(client) { sftp in
-                    let remoteFile = try await sftp.openFile(filePath: remote, flags: .read)
-                    do {
-                        let attributes = try await remoteFile.readAttributes()
-                        var offset: UInt64 = 0
-                        let total = attributes.size
-                        while true {
-                            try Task.checkCancellation()
-                            if let total, offset >= total { break }
-                            let length = UInt32(32 * 1024)
-                            let chunk = try await remoteFile.read(from: offset, length: length)
-                            if chunk.readableBytes == 0 { break }
-                            let data = Data(chunk.readableBytesView)
-                            try output.write(contentsOf: data)
-                            offset += UInt64(chunk.readableBytes)
-                            if let total, offset >= total { break }
-                        }
-                        try? await remoteFile.close()
-                    } catch {
-                        try? await remoteFile.close()
-                        throw error
-                    }
+                    try await self.transfer(remote, to: output, sftp: sftp)
                 }
             }
             try output.close()
@@ -171,6 +174,230 @@ public final class ParcelSession: @unchecked Sendable {
             try? output.close()
             PartialFile.discard(partial)
             throw error
+        }
+    }
+
+    public func downloadDirectory(computer: Computer, keyPath: String, fileName: String, relativePath: [String], to destination: URL) async throws {
+        guard let root = FolderRules.normalizedFolder(computer.folder),
+              let folder = FolderRules.located(root: root, place: relativePath),
+              let remote = FolderRules.childPath(folder: folder, file: fileName) else {
+            throw ParcelTransferError.failed("That folder cannot be downloaded.")
+        }
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("parcel-folder-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let unpacked = staging.appendingPathComponent(fileName)
+        #if os(macOS)
+        try await downloadPackedFolder(
+            computer: computer,
+            keyPath: keyPath,
+            folder: folder,
+            name: fileName,
+            to: unpacked
+        )
+        #else
+        try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: true)
+        try await withClient(computer, acceptNew: false, password: nil, keyPath: keyPath) { client in
+            try await self.withQuietSFTP(client) { sftp in
+                try await self.copyDirectory(remote, to: unpacked, sftp: sftp, depth: 0)
+            }
+        }
+        #endif
+        let scoped = destination.startAccessingSecurityScopedResource()
+        defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        do {
+            try FileManager.default.moveItem(at: unpacked, to: destination)
+        } catch {
+            try FileManager.default.copyItem(at: unpacked, to: destination)
+        }
+    }
+
+    #if os(macOS)
+    /// Packs the folder in /tmp on the computer, downloads that archive, then removes it there.
+    private func downloadPackedFolder(computer: Computer, keyPath: String, folder: String, name: String, to unpacked: URL) async throws {
+        let archive = "/tmp/parcel-download-\(UUID().uuidString).tar.gz"
+        guard let pack = ArchiveCommand.packFolder(folder: folder, name: name, archive: archive),
+              let cleanup = ArchiveCommand.removeTemporaryArchive(archive) else {
+            throw ParcelTransferError.failed("That folder cannot be downloaded.")
+        }
+        let localArchive = FileManager.default.temporaryDirectory.appendingPathComponent("parcel-download-\(UUID().uuidString).tar.gz")
+        defer { try? FileManager.default.removeItem(at: localArchive) }
+        try await withClient(computer, acceptNew: false, password: nil, keyPath: keyPath) { client in
+            let packed = try await self.run(pack, on: client)
+            guard packed.exitCode == 0 else {
+                _ = try? await self.run(cleanup, on: client)
+                throw ParcelTransferError.failed(Self.firstLine(packed.stderr) ?? "Couldn't download that folder.")
+            }
+            do {
+                FileManager.default.createFile(atPath: localArchive.path, contents: nil)
+                let output = try FileHandle(forWritingTo: localArchive)
+                do {
+                    try await self.withQuietSFTP(client) { sftp in
+                        try await self.transfer(archive, to: output, sftp: sftp)
+                    }
+                    try output.close()
+                } catch {
+                    try? output.close()
+                    throw error
+                }
+            } catch {
+                _ = try? await self.run(cleanup, on: client)
+                throw error
+            }
+            _ = try? await self.run(cleanup, on: client)
+        }
+        try Self.unpackFolder(localArchive, named: name, to: unpacked)
+    }
+
+    private static func unpackFolder(_ archive: URL, named name: String, to destination: URL) throws {
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("parcel-unpack-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let tar = Process()
+        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        tar.arguments = ["-xzf", archive.path, "-C", staging.path]
+        try tar.run()
+        tar.waitUntilExit()
+        let unpacked = staging.appendingPathComponent(name)
+        var isDirectory: ObjCBool = false
+        guard tar.terminationStatus == 0,
+              FileManager.default.fileExists(atPath: unpacked.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            throw ParcelTransferError.failed("Couldn't download that folder.")
+        }
+        try FileManager.default.moveItem(at: unpacked, to: destination)
+    }
+    #endif
+
+    #if !os(macOS)
+    private func copyDirectory(_ remote: String, to destination: URL, sftp: SFTPClient, depth: Int) async throws {
+        if depth > 32 {
+            throw ParcelTransferError.failed("That folder is too deep.")
+        }
+        let names: [SFTPMessage.Name]
+        do {
+            names = try await sftp.listDirectory(atPath: remote)
+        } catch {
+            throw ParcelTransferError.failed("That folder is no longer there.")
+        }
+        let entries = names.flatMap(\.components).map { component in
+            RawEntry(
+                name: component.filename,
+                longname: component.longname,
+                permissions: component.attributes.permissions,
+                size: component.attributes.size ?? 0,
+                modified: component.attributes.accessModificationTime?.modificationTime
+            )
+        }
+        for file in FolderRules.visible(entries) {
+            try Task.checkCancellation()
+            guard let child = FolderRules.childPath(folder: remote, file: file.name) else { continue }
+            let local = destination.appendingPathComponent(file.name)
+            if file.isDirectory {
+                try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+                try await copyDirectory(child, to: local, sftp: sftp, depth: depth + 1)
+            } else {
+                let partial = PartialFile.url(for: local)
+                PartialFile.discard(partial)
+                FileManager.default.createFile(atPath: partial.path, contents: nil)
+                let output = try FileHandle(forWritingTo: partial)
+                do {
+                    try await transfer(child, to: output, sftp: sftp)
+                    try output.close()
+                    try PartialFile.finish(partial: partial, destination: local)
+                } catch {
+                    try? output.close()
+                    PartialFile.discard(partial)
+                    throw error
+                }
+            }
+        }
+    }
+    #endif
+
+    private func transfer(_ remote: String, to output: FileHandle, sftp: SFTPClient) async throws {
+        let remoteFile = try await sftp.openFile(filePath: remote, flags: .read)
+        do {
+            let attributes = try await remoteFile.readAttributes()
+            var offset: UInt64 = 0
+            let total = attributes.size
+            while true {
+                try Task.checkCancellation()
+                if let total, offset >= total { break }
+                let chunk = try await remoteFile.read(from: offset, length: 32 * 1024)
+                if chunk.readableBytes == 0 { break }
+                try output.write(contentsOf: Data(chunk.readableBytesView))
+                offset += UInt64(chunk.readableBytes)
+                if let total, offset >= total { break }
+            }
+            try? await remoteFile.close()
+        } catch {
+            try? await remoteFile.close()
+            throw error
+        }
+    }
+
+    public func unzip(computer: Computer, keyPath: String, fileName: String, relativePath: [String]) async throws {
+        guard let kind = FolderRules.archiveKind(fileName),
+              let root = FolderRules.normalizedFolder(computer.folder),
+              let folder = FolderRules.located(root: root, place: relativePath),
+              let command = ArchiveCommand.extract(folder: folder, file: fileName, kind: kind) else {
+            throw ParcelTransferError.failed("Parcel can't unzip that file.")
+        }
+        try await withClient(computer, acceptNew: false, password: nil, keyPath: keyPath) { client in
+            let result = try await self.run(command, on: client)
+            guard result.exitCode == 0 else {
+                throw ParcelTransferError.failed(Self.firstLine(result.stderr) ?? "Couldn't unzip \(fileName).")
+            }
+        }
+    }
+
+    public func installUnzip(computer: Computer, keyPath: String, password: String) async throws {
+        let command = ArchiveCommand.installUnzip(password: password)
+        try await withClient(computer, acceptNew: false, password: nil, keyPath: keyPath) { client in
+            let result = try await self.run(command, on: client)
+            guard result.exitCode == 0 else {
+                let line = Self.firstLine(result.stderr) ?? ""
+                let lower = line.lowercased()
+                if lower.contains("sorry") || lower.contains("password") || lower.contains("a terminal is required") {
+                    throw ParcelTransferError.failed("The password was not accepted.")
+                }
+                throw ParcelTransferError.failed(line.isEmpty ? "Couldn't install unzip." : line)
+            }
+        }
+    }
+
+    public func makeFolder(computer: Computer, keyPath: String, name: String, relativePath: [String]) async throws {
+        guard let root = FolderRules.normalizedFolder(computer.folder),
+              let parent = FolderRules.located(root: root, place: relativePath),
+              let remote = FolderRules.childPath(folder: parent, file: name) else {
+            throw ParcelTransferError.failed("That folder name cannot be used.")
+        }
+        try await withClient(computer, acceptNew: false, password: nil, keyPath: keyPath) { client in
+            try await self.withQuietSFTP(client) { sftp in
+                if let attributes = try? await sftp.getAttributes(at: remote) {
+                    if FolderRules.kind(permissions: attributes.permissions, longname: "") == .directory {
+                        return
+                    }
+                    throw ParcelTransferError.failed("That name is already a file.")
+                }
+                var attributes = SFTPFileAttributes()
+                attributes.permissions = 0o755
+                do {
+                    try await sftp.createDirectory(atPath: remote, attributes: attributes)
+                } catch {
+                    if let attributes = try? await sftp.getAttributes(at: remote),
+                       FolderRules.kind(permissions: attributes.permissions, longname: "") == .directory {
+                        return
+                    }
+                    throw ParcelTransferError.failed("Couldn't create that folder.")
+                }
+            }
         }
     }
 

@@ -78,6 +78,47 @@ public enum FolderRules {
         return folder + "/" + file
     }
 
+    /// The folder being viewed. `place` is the path inside the Parcel folder.
+    public static func located(root: String, place: [String]) -> String? {
+        guard var folder = normalizedFolder(root) else { return nil }
+        for part in place {
+            guard let next = childPath(folder: folder, file: part) else { return nil }
+            folder = next
+        }
+        return folder
+    }
+
+    public static func archiveKind(_ name: String) -> ArchiveKind? {
+        let lower = name.lowercased()
+        if lower.hasSuffix(".tar.gz") || lower.hasSuffix(".tgz") { return .tarGz }
+        if lower.hasSuffix(".tar.bz2") || lower.hasSuffix(".tbz2") || lower.hasSuffix(".tbz") { return .tarBz2 }
+        if lower.hasSuffix(".tar.xz") || lower.hasSuffix(".txz") { return .tarXz }
+        if lower.hasSuffix(".tar") { return .tar }
+        if lower.hasSuffix(".zip") { return .zip }
+        if lower.hasSuffix(".gz") { return .gzip }
+        if lower.hasSuffix(".bz2") { return .bzip2 }
+        if lower.hasSuffix(".xz") { return .xz }
+        if lower.hasSuffix(".7z") { return .sevenZip }
+        if lower.hasSuffix(".rar") { return .rar }
+        return nil
+    }
+
+    /// The single file a gzip, bzip2, or xz archive expands to. Nil for archives that contain many files.
+    public static func expandedName(_ name: String, kind: ArchiveKind) -> String? {
+        let trimmed: String
+        switch kind {
+        case .gzip, .xz:
+            guard name.count > 3 else { return nil }
+            trimmed = String(name.dropLast(3))
+        case .bzip2:
+            guard name.count > 4 else { return nil }
+            trimmed = String(name.dropLast(4))
+        default:
+            return nil
+        }
+        return fileName(trimmed)
+    }
+
     public static func noteName(at date: Date, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         return String(

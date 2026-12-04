@@ -1,6 +1,6 @@
 # <img src="Images/parcel.png" alt="" width="38" height="38" align="absmiddle"> Parcel
 
-Parcel puts a folder on a computer you already reach over SSH, then lets you fill it from your Mac or iPhone. Drop a file, choose a photo, or paste a note. Open that folder later to look at a file, download it, or delete it.
+Parcel puts a folder on a computer you already reach over SSH, then lets you fill it from your Mac or iPhone. Drop a file, choose a photo, or paste a note. Open that folder later to look inside it, download a file or a folder, or delete it.
 
 The folder is named Parcel and lives in the computer's home directory. A password is used once to install a login key and is not saved. Later sends use the key. Nothing leaves your Mac or iPhone except the SSH connection to the computer you added.
 
@@ -10,16 +10,18 @@ The folder is named Parcel and lives in the computer's home directory. A passwor
 
 - Drop files on the Mac, choose files, or paste a note. The menu bar can send the clipboard as a note. On iPhone, choose a file or a photo.
 - Ask once before a send. If that name is already in the folder, choose Replace or Skip Those.
-- See every computer on All devices, then open one and see its folder: name, size, and date, newest first.
-- Look at a file without saving it as a download. Download asks where to put it. Delete asks, then removes it from the computer.
+- See every computer on All devices, then open one and see its folder: name, size, and date, newest first. Open a folder inside it.
+- Look at a file without saving it as a download. Download a file, or a whole folder. A folder is packed for the transfer and saved as a folder. That packed copy is not left on the computer. Delete asks, then removes it.
+- Unzip an archive in the folder. If the computer does not have unzip, Parcel can install it. The password is used once and is not saved.
 - Leave the window closed. The menu bar is still there. Quit is what actually quits. Settings can hide the menu bar icon.
+- On the Mac, Parcel checks GitHub for a newer release. When one is available, Update appears in the toolbar.
 - Use the same folder on iPhone. The phone keeps its own list and its own key. Keep the app open until the send finishes. Downloads go to Files.
 
 ## Download
 
-The Mac app needs macOS 14 or later. Download [Parcel 1.0](https://github.com/gabeisaac/Parcel/releases/latest), unzip it, and move `Parcel.app` to Applications. The app is ad-hoc signed.
+The Mac app needs macOS 14 or later. Download [Parcel 1.1](https://github.com/gabeisaac/Parcel/releases/latest), unzip it, and move `Parcel.app` to Applications. The app is ad-hoc signed.
 
-The iPhone app needs iOS 17 or later. Install Parcel 1.0 from [Shrimpweb Repo](https://shrimpweb.com/altstore/) with AltStore or SideStore:
+The iPhone app needs iOS 17 or later. Install Parcel 1.1 from [Shrimpweb Repo](https://shrimpweb.com/altstore/) with AltStore or SideStore:
 
 - [Add to AltStore](altstore://source?url=https%3A%2F%2Fshrimpweb.com%2Faltstore%2Fapps.json)
 - [Add to SideStore](sidestore://source?url=https%3A%2F%2Fshrimpweb.com%2Faltstore%2Fapps.json)

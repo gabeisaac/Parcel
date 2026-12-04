@@ -17,68 +17,79 @@ enum Brand {
     }
 }
 
-/// A wrapped box. The ribbon and the insides of the bow are holes, so whatever is behind shows through.
+/// A parcel: box, bow, and ribbon. The bow holes and the ribbon are cut out.
 struct ParcelMark: View {
     var body: some View {
         Canvas { context, size in
             let side = min(size.width, size.height)
             let origin = CGPoint(x: (size.width - side) / 2, y: (size.height - side) / 2)
-            context.fill(ParcelArtworkPath.mark(side: side, origin: origin), with: .foreground, style: FillStyle(eoFill: true))
+            context.fill(ParcelArtworkPath.body(side: side, origin: origin), with: .foreground)
+            context.blendMode = .destinationOut
+            context.fill(ParcelArtworkPath.ribbon(side: side, origin: origin), with: .foreground)
         }
     }
 }
 
 enum ParcelArtworkPath {
-    static func mark(side: CGFloat, origin: CGPoint = .zero) -> Path {
+    static func body(side: CGFloat, origin: CGPoint = .zero) -> Path {
         var path = Path()
-        let box = CGRect(x: origin.x + side * 0.14, y: origin.y + side * 0.28, width: side * 0.72, height: side * 0.58)
-        path.addRoundedRect(in: box, cornerSize: CGSize(width: box.width * 0.14, height: box.width * 0.14))
-
-        let ribbon = side * 0.07
-        let inset = side * 0.10
-        let vertical = CGRect(
-            x: box.midX - ribbon / 2,
-            y: box.minY + inset,
-            width: ribbon,
-            height: box.height - inset * 2
-        )
-        let horizontal = CGRect(
-            x: box.minX + inset,
-            y: box.minY + box.height * 0.36 - ribbon / 2,
-            width: box.width - inset * 2,
-            height: ribbon
-        )
-        path.addPath(plusHole(vertical: vertical, horizontal: horizontal))
-
-        let bow = CGSize(width: side * 0.28, height: side * 0.16)
-        let gap = side * 0.045
-        let loops = [
-            CGRect(x: box.midX - gap / 2 - bow.width, y: box.minY - bow.height, width: bow.width, height: bow.height),
-            CGRect(x: box.midX + gap / 2, y: box.minY - bow.height, width: bow.width, height: bow.height)
-        ]
-        for loop in loops {
+        let box = boxRect(side: side, origin: origin)
+        let corner = box.width * 0.16
+        path.addRoundedRect(in: box, cornerSize: CGSize(width: corner, height: corner))
+        for loop in bowLoops(side: side, origin: origin) {
             path.addEllipse(in: loop)
-            path.addEllipse(in: loop.insetBy(dx: bow.width * 0.23, dy: bow.height * 0.24))
         }
-        let knot = gap * 0.95
-        path.addEllipse(in: CGRect(x: box.midX - knot / 2, y: box.minY - bow.height * 0.62, width: knot, height: knot))
+        let knot = side * 0.078
+        path.addEllipse(in: CGRect(x: origin.x + side * 0.50 - knot / 2, y: box.minY - knot * 0.42, width: knot, height: knot))
         return path
     }
 
-    private static func plusHole(vertical: CGRect, horizontal: CGRect) -> Path {
+    static func ribbon(side: CGFloat, origin: CGPoint = .zero) -> Path {
         var path = Path()
-        path.move(to: CGPoint(x: horizontal.minX, y: horizontal.minY))
-        path.addLine(to: CGPoint(x: vertical.minX, y: horizontal.minY))
-        path.addLine(to: CGPoint(x: vertical.minX, y: vertical.minY))
-        path.addLine(to: CGPoint(x: vertical.maxX, y: vertical.minY))
-        path.addLine(to: CGPoint(x: vertical.maxX, y: horizontal.minY))
-        path.addLine(to: CGPoint(x: horizontal.maxX, y: horizontal.minY))
-        path.addLine(to: CGPoint(x: horizontal.maxX, y: horizontal.maxY))
-        path.addLine(to: CGPoint(x: vertical.maxX, y: horizontal.maxY))
-        path.addLine(to: CGPoint(x: vertical.maxX, y: vertical.maxY))
-        path.addLine(to: CGPoint(x: vertical.minX, y: vertical.maxY))
-        path.addLine(to: CGPoint(x: vertical.minX, y: horizontal.maxY))
-        path.addLine(to: CGPoint(x: horizontal.minX, y: horizontal.maxY))
+        for loop in bowLoops(side: side, origin: origin) {
+            path.addEllipse(in: loop.insetBy(dx: loop.width * 0.24, dy: loop.height * 0.26))
+        }
+        let box = boxRect(side: side, origin: origin)
+        path.addPath(crossedRibbon(
+            center: CGPoint(x: box.midX, y: box.minY + box.height * 0.46),
+            thickness: side * 0.052,
+            vertical: box.height * 0.34,
+            horizontal: box.width * 0.30
+        ))
+        return path
+    }
+
+    private static func boxRect(side: CGFloat, origin: CGPoint) -> CGRect {
+        CGRect(x: origin.x + side * 0.15, y: origin.y + side * 0.34, width: side * 0.70, height: side * 0.50)
+    }
+
+    private static func bowLoops(side: CGFloat, origin: CGPoint) -> [CGRect] {
+        let box = boxRect(side: side, origin: origin)
+        let loop = CGSize(width: side * 0.24, height: side * 0.145)
+        let y = box.minY - loop.height * 0.62
+        return [
+            CGRect(x: origin.x + side * 0.50 - side * 0.018 - loop.width, y: y, width: loop.width, height: loop.height),
+            CGRect(x: origin.x + side * 0.50 + side * 0.018, y: y, width: loop.width, height: loop.height)
+        ]
+    }
+
+    private static func crossedRibbon(center: CGPoint, thickness: CGFloat, vertical: CGFloat, horizontal: CGFloat) -> Path {
+        var path = Path()
+        let radius = thickness / 2
+        let verticalArm = vertical - radius
+        let arm = horizontal - radius
+        path.move(to: CGPoint(x: center.x - radius, y: center.y - verticalArm))
+        path.addArc(center: CGPoint(x: center.x, y: center.y - verticalArm), radius: radius, startAngle: .radians(.pi), endAngle: .radians(0), clockwise: false)
+        path.addLine(to: CGPoint(x: center.x + radius, y: center.y - radius))
+        path.addLine(to: CGPoint(x: center.x + arm, y: center.y - radius))
+        path.addArc(center: CGPoint(x: center.x + arm, y: center.y), radius: radius, startAngle: .radians(-.pi / 2), endAngle: .radians(.pi / 2), clockwise: false)
+        path.addLine(to: CGPoint(x: center.x + radius, y: center.y + radius))
+        path.addLine(to: CGPoint(x: center.x + radius, y: center.y + verticalArm))
+        path.addArc(center: CGPoint(x: center.x, y: center.y + verticalArm), radius: radius, startAngle: .radians(0), endAngle: .radians(.pi), clockwise: false)
+        path.addLine(to: CGPoint(x: center.x - radius, y: center.y + radius))
+        path.addLine(to: CGPoint(x: center.x - arm, y: center.y + radius))
+        path.addArc(center: CGPoint(x: center.x - arm, y: center.y), radius: radius, startAngle: .radians(.pi / 2), endAngle: .radians(-.pi / 2), clockwise: false)
+        path.addLine(to: CGPoint(x: center.x - radius, y: center.y - radius))
         path.closeSubpath()
         return path
     }
