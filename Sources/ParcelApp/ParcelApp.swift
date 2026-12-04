@@ -61,6 +61,9 @@ private struct MenuBarMenu: View {
         if model.computers.isEmpty {
             Text("No computers yet")
         } else if model.busy {
+            if let activity = model.activity {
+                Text(activity)
+            }
             Button("Stop") { model.stop() }
         } else {
             ForEach(model.computers) { computer in

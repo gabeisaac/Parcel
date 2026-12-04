@@ -35,6 +35,10 @@ public final class ParcelController: ObservableObject {
     @Published public var showAdd = false
     @Published public var showSettings = false
     @Published public var pendingSend: PendingSend?
+    /// Files from the share sheet, waiting for a computer when more than one is paired.
+    @Published public var sharedFiles: [OutgoingFile]?
+    /// A computer address copied from the Mac, waiting to fill the add sheet.
+    @Published public var pendingPair: PairCard?
     @Published public var hostKeyProblem: ParcelTransferError?
     @Published public var previewURL: URL?
 
@@ -42,11 +46,22 @@ public final class ParcelController: ObservableObject {
         computers.first { $0.id == selectedID }
     }
 
+    /// The only paired computer, when there is exactly one.
+    public var soleComputer: Computer? {
+        computers.count == 1 ? computers[0] : nil
+    }
+
+    /// Where a send goes when the window is not inside a computer.
+    public var sendTarget: Computer? {
+        selectedComputer ?? soleComputer
+    }
+
     private let directory: URL
     private let store: Store
     private let session: ParcelSession
     private var sshKeyPath = ""
     private var work: Task<Void, Never>?
+    private var onStop: (() -> Void)?
     private var acceptNewOnce = false
 
     public init(directory: URL? = nil) {
@@ -94,6 +109,18 @@ public final class ParcelController: ObservableObject {
         computers[index] = computer
         save()
         return true
+    }
+
+    public func moveComputer(_ id: UUID, by offset: Int) {
+        guard let ids = ComputerOrder.moving(computers.map(\.id), id, by: offset) else { return }
+        computers = ids.compactMap { id in computers.first { $0.id == id } }
+        save()
+    }
+
+    public func reorderComputer(_ id: UUID, before target: UUID) {
+        guard let ids = ComputerOrder.reordering(computers.map(\.id), id, before: target) else { return }
+        computers = ids.compactMap { id in computers.first { $0.id == id } }
+        save()
     }
 
     public func remove(_ computer: Computer, revokeLoginKey: Bool) {
@@ -222,10 +249,14 @@ public final class ParcelController: ObservableObject {
                 return
             }
             let chosen = request.files.filter { names.contains($0.name) }
-            for file in chosen {
+            for (offset, file) in chosen.enumerated() {
                 try Task.checkCancellation()
-                activity = "Sending \(file.name)"
-                try await session.upload(computer: computer, keyPath: sshKeyPath, file: file, relativePath: place)
+                let action = chosen.count > 1 ? "Sending \(offset + 1) of \(chosen.count)" : "Sending"
+                activity = "\(action) \(file.name) · 0%"
+                try await session.upload(computer: computer, keyPath: sshKeyPath, file: file, relativePath: place) { sent, total in
+                    let text = TransferProgress.status(action, name: file.name, sent: sent, total: total)
+                    await MainActor.run { self.activity = text }
+                }
             }
             try await reload(computer)
             banner = "Sent"
@@ -243,14 +274,27 @@ public final class ParcelController: ObservableObject {
         }
         perform { [self] in
             defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
-            activity = "Downloading \(file.name)"
+            if directory {
+                #if os(macOS)
+                activity = "Packing \(file.name)"
+                #else
+                activity = "Downloading \(file.name) · 0%"
+                #endif
+            } else {
+                activity = "Downloading \(file.name) · 0%"
+            }
+            let progress: @Sendable (UInt64, UInt64) async -> Void = { sent, total in
+                let text = TransferProgress.status("Downloading", name: file.name, sent: sent, total: total)
+                await MainActor.run { self.activity = text }
+            }
             if directory {
                 try await session.downloadDirectory(
                     computer: computer,
                     keyPath: sshKeyPath,
                     fileName: file.name,
                     relativePath: place,
-                    to: destination
+                    to: destination,
+                    onProgress: progress
                 )
             } else {
                 try await session.download(
@@ -258,7 +302,8 @@ public final class ParcelController: ObservableObject {
                     keyPath: sshKeyPath,
                     fileName: file.name,
                     relativePath: place,
-                    to: destination
+                    to: destination,
+                    onProgress: progress
                 )
             }
             banner = "Saved \(file.name)"
@@ -272,8 +317,11 @@ public final class ParcelController: ObservableObject {
         let destination = folder.appendingPathComponent(file.name)
         perform { [self] in
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            activity = "Opening \(file.name)"
-            try await session.download(computer: computer, keyPath: sshKeyPath, fileName: file.name, relativePath: place, to: destination)
+            activity = "Opening \(file.name) · 0%"
+            try await session.download(computer: computer, keyPath: sshKeyPath, fileName: file.name, relativePath: place, to: destination) { sent, total in
+                let text = TransferProgress.status("Opening", name: file.name, sent: sent, total: total)
+                await MainActor.run { self.activity = text }
+            }
             previewURL = destination
         }
     }
@@ -338,7 +386,122 @@ public final class ParcelController: ObservableObject {
         }
     }
 
+    public func rename(_ file: RemoteFile, to rawName: String, replacing: RemoteFile?) {
+        guard let computer = selectedComputer else { return }
+        guard let newName = FolderRules.fileName(rawName) else {
+            banner = "That name cannot be used."
+            return
+        }
+        guard newName != file.name else { return }
+        let oldName = file.name
+        let directory = replacing?.isDirectory
+        perform { [self] in
+            activity = "Renaming \(oldName)"
+            try await session.rename(
+                computer: computer,
+                keyPath: sshKeyPath,
+                from: oldName,
+                to: newName,
+                relativePath: place,
+                replacingDirectory: directory
+            )
+            try await reload(computer)
+            banner = "Renamed \(newName)"
+        }
+    }
+
+    /// Downloads into a temporary folder for a Finder drag. The caller keeps the task so Stop can cancel it.
+    public func exportForDrag(_ file: RemoteFile) async throws -> URL {
+        guard !busy, let computer = selectedComputer else {
+            throw ParcelTransferError.failed("Wait for the current transfer to finish.")
+        }
+        let opened = place
+        busy = true
+        defer {
+            busy = false
+            activity = nil
+            onStop = nil
+        }
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("parcel-drag-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let destination = folder.appendingPathComponent(file.name)
+        let progress: @Sendable (UInt64, UInt64) async -> Void = { sent, total in
+            let text = TransferProgress.status("Downloading", name: file.name, sent: sent, total: total)
+            await MainActor.run { self.activity = text }
+        }
+        do {
+            if file.isDirectory {
+                activity = "Packing \(file.name)"
+                try await session.downloadDirectory(
+                    computer: computer,
+                    keyPath: sshKeyPath,
+                    fileName: file.name,
+                    relativePath: opened,
+                    to: destination,
+                    onProgress: progress
+                )
+            } else {
+                activity = "Downloading \(file.name) · 0%"
+                try await session.download(
+                    computer: computer,
+                    keyPath: sshKeyPath,
+                    fileName: file.name,
+                    relativePath: opened,
+                    to: destination,
+                    onProgress: progress
+                )
+            }
+            banner = "Saved \(file.name)"
+            return destination
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as ParcelTransferError {
+            banner = "Failed. \(error.message)"
+            throw error
+        } catch {
+            banner = "Failed. Couldn't finish the transfer."
+            throw error
+        }
+    }
+
+    public func attachDrag(_ task: Task<URL, Error>) {
+        onStop = { task.cancel() }
+    }
+
+    public func receiveShared(_ files: [OutgoingFile]) {
+        let usable = files.compactMap { file -> OutgoingFile? in
+            guard let name = FolderRules.fileName(file.name) else { return nil }
+            return OutgoingFile(name: name, url: file.url)
+        }
+        guard !usable.isEmpty else { return }
+        if let computer = soleComputer {
+            stageSend(to: computer, files: usable)
+        } else if computers.isEmpty {
+            banner = "Add a computer before sending."
+        } else {
+            sharedFiles = usable
+        }
+    }
+
+    public func collectShareInbox() {
+        guard let directory = ShareInbox.groupDirectory() else { return }
+        let urls = ShareInbox.collect(from: directory)
+        receiveShared(urls.map { OutgoingFile(name: $0.lastPathComponent, url: $0) })
+    }
+
+    public func openParcelURL(_ url: URL) {
+        guard url.scheme == "parcel" else { return }
+        if url.host == "inbox" {
+            collectShareInbox()
+        } else if url.host == "pair", let card = PairCard(line: url.absoluteString) {
+            pendingPair = card
+            showAdd = true
+        }
+    }
+
     public func stop() {
+        onStop?()
         work?.cancel()
     }
 
@@ -396,6 +559,7 @@ public final class ParcelController: ObservableObject {
             banner = nil
         }
         work = Task { @MainActor in
+            defer { self.onStop = nil }
             do {
                 try await body()
             } catch is CancellationError {

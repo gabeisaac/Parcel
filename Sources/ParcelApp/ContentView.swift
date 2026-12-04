@@ -19,6 +19,10 @@ struct ContentView: View {
     @State private var folderName = ""
     @State private var installingUnzip = false
     @State private var unzipPassword = ""
+    @State private var draggingComputerID: UUID?
+    @State private var pendingRename: RemoteFile?
+    @State private var renameName = ""
+    @State private var renameReplacement: RemoteFile?
 
     var body: some View {
         NavigationSplitView {
@@ -26,6 +30,7 @@ struct ContentView: View {
         } detail: {
             detail
         }
+        .onDrop(of: [.fileURL], isTargeted: nil) { acceptDrop($0) }
         .toolbarBackground(Brand.gradient, for: .windowToolbar)
         .toolbarBackground(.visible, for: .windowToolbar)
         .toolbarColorScheme(.dark, for: .windowToolbar)
@@ -43,7 +48,7 @@ struct ContentView: View {
         .background(WindowTitleHider())
         .background(QuickLookPresenter(url: model.previewURL))
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            guard let computer = model.selectedComputer, case .success(let urls) = result else { return }
+            guard let computer = model.sendTarget, case .success(let urls) = result else { return }
             model.stageSend(to: computer, files: copiedFiles(from: urls))
         }
         .sheet(isPresented: $model.showAdd) {
@@ -94,6 +99,28 @@ struct ContentView: View {
         } message: {
             Text("Extracts it into this folder. Files with the same name will be replaced.")
         }
+        .alert("Rename", isPresented: renamePresented) {
+            TextField("Name", text: $renameName)
+            Button("Rename") { commitRename() }
+            Button("Cancel", role: .cancel) { pendingRename = nil }
+        } message: {
+            Text("The new name is used in this folder.")
+        }
+        .alert("Replace \(renameReplacement?.name ?? "that file")?", isPresented: renameReplacePresented) {
+            Button("Replace", role: .destructive) {
+                if let pendingRename {
+                    model.rename(pendingRename, to: renameName, replacing: renameReplacement)
+                }
+                pendingRename = nil
+                renameReplacement = nil
+            }
+            Button("Cancel", role: .cancel) {
+                renameReplacement = nil
+                pendingRename = nil
+            }
+        } message: {
+            Text("That name is already in this folder.")
+        }
         .sheet(item: $pendingRemove) { computer in
             VStack(alignment: .leading, spacing: 14) {
                 Text("Remove \(computer.name)?").font(.title2.weight(.semibold))
@@ -134,10 +161,21 @@ struct ContentView: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
+                        Spacer(minLength: 4)
+                        if model.computers.count > 1 {
+                            ReorderGrip(id: computer.id, draggingID: $draggingComputerID)
+                        }
                     }
                     .tag(computer.id)
+                    .computerDrop(id: computer.id, draggingID: $draggingComputerID) { dragging, target in
+                        model.reorderComputer(dragging, before: target)
+                    }
                     .contextMenu {
                         Button("Settings") { editing = computer }
+                        Button("Move Up") { model.moveComputer(computer.id, by: -1) }
+                            .disabled(model.computers.first?.id == computer.id)
+                        Button("Move Down") { model.moveComputer(computer.id, by: 1) }
+                            .disabled(model.computers.last?.id == computer.id)
                         Button("Remove", role: .destructive) {
                             revokeOnRemove = false
                             pendingRemove = computer
@@ -223,10 +261,14 @@ struct ContentView: View {
                                 Text(computer.name)
                                     .font(.headline)
                                     .lineLimit(1)
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: .infinity)
                                 Text(computer.host)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: .infinity)
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -242,6 +284,23 @@ struct ContentView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .overlay(alignment: .bottomTrailing) {
+                        if model.computers.count > 1 {
+                            ReorderGrip(id: computer.id, draggingID: $draggingComputerID)
+                                .padding(.trailing, 6)
+                                .padding(.bottom, 30)
+                        }
+                    }
+                    .computerDrop(id: computer.id, draggingID: $draggingComputerID) { dragging, target in
+                        model.reorderComputer(dragging, before: target)
+                    }
+                    .contextMenu {
+                        Button("Open") { model.selectedID = computer.id }
+                        Button("Move Up") { model.moveComputer(computer.id, by: -1) }
+                            .disabled(model.computers.first?.id == computer.id)
+                        Button("Move Down") { model.moveComputer(computer.id, by: 1) }
+                            .disabled(model.computers.last?.id == computer.id)
+                    }
                 }
             }
             .padding(24)
@@ -291,8 +350,12 @@ struct ContentView: View {
                 .font(.callout)
             }
             if let activity = model.activity {
-                Text(activity)
-                    .font(.callout)
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(activity)
+                }
+                .font(.callout)
             }
             dropWell
             folderPath(computer)
@@ -374,16 +437,7 @@ struct ContentView: View {
                 }
             }
             .frame(height: 140)
-            .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-                guard let computer = model.selectedComputer, !model.busy else { return false }
-                Task {
-                    let files = await droppedFiles(from: providers)
-                    await MainActor.run {
-                        model.stageSend(to: computer, files: files)
-                    }
-                }
-                return true
-            }
+            .onDrop(of: [.fileURL], isTargeted: $targeted) { acceptDrop($0) }
     }
 
     private var fileList: some View {
@@ -524,13 +578,19 @@ struct ContentView: View {
                 fileButton("Delete", systemImage: "trash", role: .destructive) { pendingDelete = file }
             }
         }
+        .contextMenu {
+            Button("Rename") {
+                renameName = file.name
+                pendingRename = file
+            }
+            .disabled(model.busy)
+        }
+        .onDrag { dragItem(for: file) }
     }
 
     private func fileTitle(_ file: RemoteFile) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: file.isDirectory ? "folder" : "doc")
-                .foregroundStyle(file.isDirectory ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.gradient))
-                .frame(width: 22)
+            FileTypeIcon(name: file.name, isDirectory: file.isDirectory)
             VStack(alignment: .leading, spacing: 2) {
                 Text(file.name)
                 Text(file.isDirectory ? "Folder" : file.detail)
@@ -546,6 +606,72 @@ struct ContentView: View {
         case .installing: return "Installing…"
         case .idle, .checking: return "Update"
         }
+    }
+
+    private var renamePresented: Binding<Bool> {
+        Binding(get: { pendingRename != nil && renameReplacement == nil }, set: { if !$0 { pendingRename = nil } })
+    }
+
+    private var renameReplacePresented: Binding<Bool> {
+        Binding(get: { renameReplacement != nil }, set: { if !$0 { renameReplacement = nil } })
+    }
+
+    private func commitRename() {
+        guard let file = pendingRename else { return }
+        guard let newName = FolderRules.fileName(renameName) else {
+            pendingRename = nil
+            model.rename(file, to: renameName, replacing: nil)
+            return
+        }
+        if newName == file.name {
+            pendingRename = nil
+            return
+        }
+        if let existing = model.files.first(where: { $0.name == newName }) {
+            renameReplacement = existing
+            return
+        }
+        model.rename(file, to: newName, replacing: nil)
+        pendingRename = nil
+    }
+
+    private func acceptDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard let computer = model.sendTarget, !model.busy else { return false }
+        Task {
+            let files = await droppedFiles(from: providers)
+            await MainActor.run {
+                model.stageSend(to: computer, files: files)
+            }
+        }
+        return true
+    }
+
+    private func dragItem(for file: RemoteFile) -> NSItemProvider {
+        let provider = NSItemProvider()
+        guard !model.busy else { return provider }
+        provider.suggestedName = file.name
+        let type: UTType = file.isDirectory
+            ? .folder
+            : (UTType(filenameExtension: (file.name as NSString).pathExtension) ?? .data)
+        let file = file
+        provider.registerFileRepresentation(forTypeIdentifier: type.identifier, visibility: .all) { completion in
+            let task = Task { @MainActor () throws -> URL in
+                try await model.exportForDrag(file)
+            }
+            Task { @MainActor in
+                model.attachDrag(task)
+            }
+            Task {
+                do {
+                    let url = try await task.value
+                    completion(url, false, nil)
+                } catch {
+                    completion(nil, false, error)
+                }
+            }
+            return Progress(totalUnitCount: 1)
+        }
+        return provider
     }
 
     private var unzipPresented: Binding<Bool> {
@@ -752,6 +878,7 @@ private struct ComputerSheet: View {
     @State private var showIcons = false
     @State private var password = ""
     @State private var message: String?
+    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -783,6 +910,10 @@ private struct ComputerSheet: View {
             Text("The password is used once to install a login key and is not saved.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            Button(copied ? "Copied" : "Copy for iPhone") { copyForPhone() }
+            Text("Paste it into Parcel on the iPhone. The password and the key stay on this Mac.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
             if let message {
                 Text(message).foregroundStyle(.red).font(.callout)
             }
@@ -806,6 +937,19 @@ private struct ComputerSheet: View {
                 icon = computer.icon
             }
         }
+    }
+
+    private func copyForPhone() {
+        guard let portNumber = Int(port),
+              let card = PairCard(name: name, host: host, user: user, port: portNumber, folder: folder) else {
+            copied = false
+            message = "Enter the computer before copying it."
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(card.line, forType: .string)
+        copied = true
+        message = nil
     }
 
     private func save() {

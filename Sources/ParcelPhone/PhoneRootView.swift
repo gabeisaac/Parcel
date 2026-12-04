@@ -3,10 +3,12 @@ import ParcelKit
 import PhotosUI
 import QuickLook
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct PhoneRootView: View {
     @EnvironmentObject private var model: ParcelController
+    @State private var draggingComputerID: UUID?
 
     var body: some View {
         NavigationStack {
@@ -15,17 +17,31 @@ struct PhoneRootView: View {
                     empty
                 } else {
                     List(model.computers) { computer in
-                        NavigationLink(value: computer.id) {
-                            HStack(spacing: 12) {
-                                IconTile(icon: computer.icon, size: 18)
-                                    .frame(width: 34, height: 34)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(computer.name)
-                                    Text(computer.host)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            NavigationLink(value: computer.id) {
+                                HStack(spacing: 12) {
+                                    IconTile(icon: computer.icon, size: 18)
+                                        .frame(width: 34, height: 34)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(computer.name)
+                                        Text(computer.host)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
+                            if model.computers.count > 1 {
+                                ReorderGrip(id: computer.id, draggingID: $draggingComputerID)
+                            }
+                        }
+                        .computerDrop(id: computer.id, draggingID: $draggingComputerID) { dragging, target in
+                            model.reorderComputer(dragging, before: target)
+                        }
+                        .contextMenu {
+                            Button("Move Up") { model.moveComputer(computer.id, by: -1) }
+                                .disabled(model.computers.first?.id == computer.id)
+                            Button("Move Down") { model.moveComputer(computer.id, by: 1) }
+                                .disabled(model.computers.last?.id == computer.id)
                         }
                     }
                 }
@@ -72,6 +88,21 @@ struct PhoneRootView: View {
         .sheet(isPresented: $model.showSettings) {
             PhoneSettingsSheet()
         }
+        .confirmationDialog("Send to which computer?", isPresented: sharePresented, titleVisibility: .visible) {
+            if let files = model.sharedFiles {
+                ForEach(model.computers) { computer in
+                    Button(computer.name) {
+                        model.stageSend(to: computer, files: files)
+                        model.sharedFiles = nil
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { model.sharedFiles = nil }
+        }
+    }
+
+    private var sharePresented: Binding<Bool> {
+        Binding(get: { model.sharedFiles != nil }, set: { if !$0 { model.sharedFiles = nil } })
     }
 
     private var empty: some View {
@@ -111,6 +142,9 @@ private struct PhoneComputerView: View {
     @State private var folderName = ""
     @State private var installingUnzip = false
     @State private var unzipPassword = ""
+    @State private var pendingRename: RemoteFile?
+    @State private var renameName = ""
+    @State private var renameReplacement: RemoteFile?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -128,8 +162,15 @@ private struct PhoneComputerView: View {
                 .font(.callout)
             }
             if let activity = model.activity {
-                HStack {
-                    Text(activity).font(.callout)
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(activity).font(.callout)
+                        Text("Keep Parcel open until the send finishes.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
                     Button("Stop") { model.stop() }
                 }
@@ -158,9 +199,6 @@ private struct PhoneComputerView: View {
             }
             folderPath
             fileList
-            Text("Keep Parcel open until the send finishes.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
         .padding(16)
         .navigationTitle(computer.name)
@@ -289,6 +327,28 @@ private struct PhoneComputerView: View {
             Button("Cancel", role: .cancel) { replacing = nil }
         } message: {
             Text("A file with that name is already in Files.")
+        }
+        .alert("Rename", isPresented: renamePresented) {
+            TextField("Name", text: $renameName)
+            Button("Rename") { commitRename() }
+            Button("Cancel", role: .cancel) { pendingRename = nil }
+        } message: {
+            Text("The new name is used in this folder.")
+        }
+        .alert("Replace \(renameReplacement?.name ?? "that file")?", isPresented: renameReplacePresented) {
+            Button("Replace", role: .destructive) {
+                if let pendingRename {
+                    model.rename(pendingRename, to: renameName, replacing: renameReplacement)
+                }
+                pendingRename = nil
+                renameReplacement = nil
+            }
+            Button("Cancel", role: .cancel) {
+                renameReplacement = nil
+                pendingRename = nil
+            }
+        } message: {
+            Text("That name is already in this folder.")
         }
         .sheet(isPresented: $editing) {
             PhoneComputerSheet(computer: computer) { updated, password in
@@ -422,11 +482,18 @@ private struct PhoneComputerView: View {
                 fileButton("Delete", systemImage: "trash", role: .destructive) { pendingDelete = file }
             }
         }
+        .contextMenu {
+            Button("Rename") {
+                renameName = file.name
+                pendingRename = file
+            }
+            .disabled(model.busy)
+        }
     }
 
     private func fileTitle(_ file: RemoteFile) -> some View {
         HStack {
-            Image(systemName: file.isDirectory ? "folder" : "doc")
+            FileTypeIcon(name: file.name, isDirectory: file.isDirectory)
             VStack(alignment: .leading) {
                 Text(file.name)
                 Text(file.isDirectory ? "Folder" : ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file))
@@ -438,6 +505,33 @@ private struct PhoneComputerView: View {
 
     private var unzipPresented: Binding<Bool> {
         Binding(get: { pendingUnzip != nil }, set: { if !$0 { pendingUnzip = nil } })
+    }
+
+    private var renamePresented: Binding<Bool> {
+        Binding(get: { pendingRename != nil && renameReplacement == nil }, set: { if !$0 { pendingRename = nil } })
+    }
+
+    private var renameReplacePresented: Binding<Bool> {
+        Binding(get: { renameReplacement != nil }, set: { if !$0 { renameReplacement = nil } })
+    }
+
+    private func commitRename() {
+        guard let file = pendingRename else { return }
+        guard let newName = FolderRules.fileName(renameName) else {
+            pendingRename = nil
+            model.rename(file, to: renameName, replacing: nil)
+            return
+        }
+        if newName == file.name {
+            pendingRename = nil
+            return
+        }
+        if let existing = model.files.first(where: { $0.name == newName }) {
+            renameReplacement = existing
+            return
+        }
+        model.rename(file, to: newName, replacing: nil)
+        pendingRename = nil
     }
 
     private func fileButton(
@@ -500,6 +594,7 @@ private struct PhoneSettingsSheet: View {
 
 private struct PhoneComputerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var model: ParcelController
     var computer: Computer?
     var onSave: (Computer, String) -> Bool
     @State private var name = ""
@@ -545,7 +640,8 @@ private struct PhoneComputerSheet: View {
                     }
                 }
                 SecureField("Password", text: $password)
-                Text("The password is used once to install a login key and is not saved.")
+                Button("Paste from Mac") { pasteFromMac() }
+                Text("The password is used once to install a login key and is not saved. Paste does not bring a password or a key.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 if let message {
@@ -558,7 +654,10 @@ private struct PhoneComputerSheet: View {
                 Button(computer == nil ? "Pair" : "Save") { save() }
             }
             .onAppear {
-                if let computer {
+                if let card = model.pendingPair, computer == nil {
+                    apply(card)
+                    model.pendingPair = nil
+                } else if let computer {
                     name = computer.name
                     host = computer.host
                     user = computer.user
@@ -581,6 +680,23 @@ private struct PhoneComputerSheet: View {
                 }
             }
         }
+    }
+
+    private func pasteFromMac() {
+        guard let card = PairCard(line: UIPasteboard.general.string ?? "") else {
+            message = "That text is not a Parcel computer."
+            return
+        }
+        apply(card)
+        message = nil
+    }
+
+    private func apply(_ card: PairCard) {
+        name = card.name
+        host = card.host
+        user = card.user
+        port = String(card.port)
+        folder = card.folder
     }
 
     private func save() {

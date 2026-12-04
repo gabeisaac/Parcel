@@ -10,6 +10,8 @@ struct ParcelPhoneApp: App {
             PhoneRootView()
                 .environmentObject(model)
                 .preferredColorScheme(scheme)
+                .onOpenURL { model.openParcelURL($0) }
+                .onAppear { model.collectShareInbox() }
         }
     }
 

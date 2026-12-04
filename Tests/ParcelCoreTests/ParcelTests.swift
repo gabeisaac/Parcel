@@ -123,7 +123,23 @@ final class ParcelTests: XCTestCase {
         XCTAssertEqual(FolderRules.archiveKind("page.gz"), .gzip)
         XCTAssertEqual(FolderRules.archiveKind("Photos.7z"), .sevenZip)
         XCTAssertNil(FolderRules.archiveKind("page.txt"))
+        XCTAssertEqual(FileSymbol.mark(isDirectory: true, name: "Photos"), .symbol("folder"))
+        XCTAssertEqual(FileSymbol.mark(isDirectory: false, name: "Notes.zip"), .letters("ZIP"))
+        XCTAssertEqual(FileSymbol.mark(isDirectory: false, name: "Box.TAR.GZ"), .letters("TAR"))
+        XCTAssertEqual(FileSymbol.mark(isDirectory: false, name: "Front.jpg"), .symbol("photo.fill"))
+        XCTAssertEqual(FileSymbol.mark(isDirectory: false, name: "Clip.mp4"), .symbol("film.fill"))
+        XCTAssertEqual(FileSymbol.mark(isDirectory: false, name: "Song.m4a"), .symbol("music.note"))
+        XCTAssertEqual(FileSymbol.mark(isDirectory: false, name: "Invoice.pdf"), .letters("PDF"))
+        XCTAssertEqual(FileSymbol.mark(isDirectory: false, name: "page.txt"), .symbol("doc.text.fill"))
+        XCTAssertEqual(FileSymbol.mark(isDirectory: false, name: "Budget.xlsx"), .symbol("tablecells.fill"))
+        XCTAssertEqual(FileSymbol.mark(isDirectory: false, name: "App.swift"), .symbol("curlybraces"))
+        XCTAssertEqual(FileSymbol.mark(isDirectory: false, name: "index.html"), .symbol("globe"))
+        XCTAssertEqual(FileSymbol.mark(isDirectory: false, name: "mystery.bin"), .symbol("doc.fill"))
         XCTAssertEqual(FolderRules.expandedName("page.gz", kind: .gzip), "page")
+        XCTAssertEqual(TransferProgress.percent(sent: 0, total: 400), 0)
+        XCTAssertEqual(TransferProgress.percent(sent: 100, total: 400), 25)
+        XCTAssertEqual(TransferProgress.percent(sent: 400, total: 400), 100)
+        XCTAssertEqual(TransferProgress.status("Sending", name: "clip.mp4", sent: 42, total: 100), "Sending clip.mp4 · 42%")
         XCTAssertNil(FolderRules.expandedName(".hidden.gz", kind: .gzip))
         let quoted = ArchiveCommand.extract(folder: "Parcel/Photos", file: "it's.zip", kind: .zip)
         XCTAssertTrue(quoted?.contains("'it'\\''s.zip'") == true)
@@ -297,6 +313,34 @@ final class ParcelTests: XCTestCase {
         XCTAssertThrowsError(try AppUpdate.macRelease(from: Data(foreign.utf8))) { error in
             XCTAssertEqual(error as? AppUpdateError, .noRelease)
         }
+    }
+
+    func testComputersKeepTheOrderYouDragAndAPairCardRoundTrips() throws {
+        let a = UUID()
+        let b = UUID()
+        let c = UUID()
+        XCTAssertEqual(ComputerOrder.moving([a, b, c], b, by: -1), [b, a, c])
+        XCTAssertNil(ComputerOrder.moving([a, b, c], a, by: -1))
+        XCTAssertEqual(ComputerOrder.reordering([a, b, c], c, before: a), [c, a, b])
+        XCTAssertEqual(ComputerOrder.reordering([a, b, c], a, before: c), [b, c, a])
+        XCTAssertNil(ComputerOrder.reordering([a, b, c], a, before: a))
+
+        let card = PairCard(name: "Studio", host: "studio.local", user: "gabe", port: 22, folder: "Parcel")
+        let line = try XCTUnwrap(card).line
+        let pasted = try XCTUnwrap(PairCard(line: line))
+        XCTAssertEqual(pasted, card)
+        XCTAssertNil(PairCard(line: "parcel://pair?name=&host=studio.local&user=gabe&port=22&folder=Parcel"))
+        XCTAssertNil(PairCard(line: "https://example.com"))
+
+        let inbox = FileManager.default.temporaryDirectory.appendingPathComponent("parcel-inbox-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: inbox) }
+        let stored = inbox.appendingPathComponent(UUID().uuidString + "__Note.txt")
+        try Data("hello".utf8).write(to: stored)
+        let collected = ShareInbox.collect(from: inbox)
+        XCTAssertEqual(collected.map(\.lastPathComponent), ["Note.txt"])
+        XCTAssertEqual(try String(contentsOf: collected[0], encoding: .utf8), "hello")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: inbox.path), [])
     }
 }
 

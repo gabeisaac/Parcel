@@ -95,7 +95,13 @@ public final class ParcelSession: @unchecked Sendable {
         }
     }
 
-    public func upload(computer: Computer, keyPath: String, file: OutgoingFile, relativePath: [String]) async throws {
+    public func upload(
+        computer: Computer,
+        keyPath: String,
+        file: OutgoingFile,
+        relativePath: [String],
+        onProgress: (@Sendable (UInt64, UInt64) async -> Void)? = nil
+    ) async throws {
         guard let root = FolderRules.normalizedFolder(computer.folder),
               let folder = FolderRules.located(root: root, place: relativePath),
               let remote = FolderRules.childPath(folder: folder, file: file.name) else {
@@ -110,6 +116,8 @@ public final class ParcelSession: @unchecked Sendable {
                 let remoteFile = try await sftp.openFile(filePath: remote, flags: [.write, .create, .truncate])
                 do {
                     var offset: UInt64 = 0
+                    var reported = -1
+                    await Self.report(onProgress, sent: 0, total: size, lastPercent: &reported)
                     while offset < size {
                         try Task.checkCancellation()
                         let chunk = try handle.read(upToCount: 32 * 1024) ?? Data()
@@ -118,6 +126,7 @@ public final class ParcelSession: @unchecked Sendable {
                         buffer.writeBytes(chunk)
                         try await remoteFile.write(buffer, at: offset)
                         offset += UInt64(chunk.count)
+                        await Self.report(onProgress, sent: offset, total: size, lastPercent: &reported)
                     }
                     // Closing can fail after the bytes are already on the computer.
                     try? await remoteFile.close()
@@ -152,7 +161,51 @@ public final class ParcelSession: @unchecked Sendable {
         }
     }
 
-    public func download(computer: Computer, keyPath: String, fileName: String, relativePath: [String], to destination: URL) async throws {
+    public func rename(
+        computer: Computer,
+        keyPath: String,
+        from: String,
+        to: String,
+        relativePath: [String],
+        replacingDirectory: Bool?
+    ) async throws {
+        guard from != to,
+              let root = FolderRules.normalizedFolder(computer.folder),
+              let folder = FolderRules.located(root: root, place: relativePath),
+              let oldPath = FolderRules.childPath(folder: folder, file: from),
+              let newPath = FolderRules.childPath(folder: folder, file: to) else {
+            throw ParcelTransferError.failed("That name cannot be used.")
+        }
+        try await withClient(computer, acceptNew: false, password: nil, keyPath: keyPath) { client in
+            if let replacingDirectory {
+                if replacingDirectory {
+                    guard let command = ArchiveCommand.removeFolder(path: newPath) else {
+                        throw ParcelTransferError.failed("That name cannot be used.")
+                    }
+                    let result = try await self.run(command, on: client)
+                    guard result.exitCode == 0 else {
+                        throw ParcelTransferError.failed(Self.firstLine(result.stderr) ?? "Couldn't rename \(from).")
+                    }
+                } else {
+                    try await self.withQuietSFTP(client) { sftp in
+                        try await sftp.remove(at: newPath)
+                    }
+                }
+            }
+            try await self.withQuietSFTP(client) { sftp in
+                try await sftp.rename(at: oldPath, to: newPath)
+            }
+        }
+    }
+
+    public func download(
+        computer: Computer,
+        keyPath: String,
+        fileName: String,
+        relativePath: [String],
+        to destination: URL,
+        onProgress: (@Sendable (UInt64, UInt64) async -> Void)? = nil
+    ) async throws {
         guard let root = FolderRules.normalizedFolder(computer.folder),
               let folder = FolderRules.located(root: root, place: relativePath),
               let remote = FolderRules.childPath(folder: folder, file: fileName) else {
@@ -165,7 +218,7 @@ public final class ParcelSession: @unchecked Sendable {
         do {
             try await withClient(computer, acceptNew: false, password: nil, keyPath: keyPath) { client in
                 try await self.withQuietSFTP(client) { sftp in
-                    try await self.transfer(remote, to: output, sftp: sftp)
+                    try await self.transfer(remote, to: output, sftp: sftp, onProgress: onProgress)
                 }
             }
             try output.close()
@@ -177,7 +230,14 @@ public final class ParcelSession: @unchecked Sendable {
         }
     }
 
-    public func downloadDirectory(computer: Computer, keyPath: String, fileName: String, relativePath: [String], to destination: URL) async throws {
+    public func downloadDirectory(
+        computer: Computer,
+        keyPath: String,
+        fileName: String,
+        relativePath: [String],
+        to destination: URL,
+        onProgress: (@Sendable (UInt64, UInt64) async -> Void)? = nil
+    ) async throws {
         guard let root = FolderRules.normalizedFolder(computer.folder),
               let folder = FolderRules.located(root: root, place: relativePath),
               let remote = FolderRules.childPath(folder: folder, file: fileName) else {
@@ -194,13 +254,14 @@ public final class ParcelSession: @unchecked Sendable {
             keyPath: keyPath,
             folder: folder,
             name: fileName,
-            to: unpacked
+            to: unpacked,
+            onProgress: onProgress
         )
         #else
         try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: true)
         try await withClient(computer, acceptNew: false, password: nil, keyPath: keyPath) { client in
             try await self.withQuietSFTP(client) { sftp in
-                try await self.copyDirectory(remote, to: unpacked, sftp: sftp, depth: 0)
+                try await self.copyDirectory(remote, to: unpacked, sftp: sftp, depth: 0, onProgress: onProgress)
             }
         }
         #endif
@@ -218,7 +279,14 @@ public final class ParcelSession: @unchecked Sendable {
 
     #if os(macOS)
     /// Packs the folder in /tmp on the computer, downloads that archive, then removes it there.
-    private func downloadPackedFolder(computer: Computer, keyPath: String, folder: String, name: String, to unpacked: URL) async throws {
+    private func downloadPackedFolder(
+        computer: Computer,
+        keyPath: String,
+        folder: String,
+        name: String,
+        to unpacked: URL,
+        onProgress: (@Sendable (UInt64, UInt64) async -> Void)? = nil
+    ) async throws {
         let archive = "/tmp/parcel-download-\(UUID().uuidString).tar.gz"
         guard let pack = ArchiveCommand.packFolder(folder: folder, name: name, archive: archive),
               let cleanup = ArchiveCommand.removeTemporaryArchive(archive) else {
@@ -237,7 +305,7 @@ public final class ParcelSession: @unchecked Sendable {
                 let output = try FileHandle(forWritingTo: localArchive)
                 do {
                     try await self.withQuietSFTP(client) { sftp in
-                        try await self.transfer(archive, to: output, sftp: sftp)
+                        try await self.transfer(archive, to: output, sftp: sftp, onProgress: onProgress)
                     }
                     try output.close()
                 } catch {
@@ -275,7 +343,13 @@ public final class ParcelSession: @unchecked Sendable {
     #endif
 
     #if !os(macOS)
-    private func copyDirectory(_ remote: String, to destination: URL, sftp: SFTPClient, depth: Int) async throws {
+    private func copyDirectory(
+        _ remote: String,
+        to destination: URL,
+        sftp: SFTPClient,
+        depth: Int,
+        onProgress: (@Sendable (UInt64, UInt64) async -> Void)? = nil
+    ) async throws {
         if depth > 32 {
             throw ParcelTransferError.failed("That folder is too deep.")
         }
@@ -300,14 +374,14 @@ public final class ParcelSession: @unchecked Sendable {
             let local = destination.appendingPathComponent(file.name)
             if file.isDirectory {
                 try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
-                try await copyDirectory(child, to: local, sftp: sftp, depth: depth + 1)
+                try await copyDirectory(child, to: local, sftp: sftp, depth: depth + 1, onProgress: onProgress)
             } else {
                 let partial = PartialFile.url(for: local)
                 PartialFile.discard(partial)
                 FileManager.default.createFile(atPath: partial.path, contents: nil)
                 let output = try FileHandle(forWritingTo: partial)
                 do {
-                    try await transfer(child, to: output, sftp: sftp)
+                    try await transfer(child, to: output, sftp: sftp, onProgress: onProgress)
                     try output.close()
                     try PartialFile.finish(partial: partial, destination: local)
                 } catch {
@@ -320,26 +394,48 @@ public final class ParcelSession: @unchecked Sendable {
     }
     #endif
 
-    private func transfer(_ remote: String, to output: FileHandle, sftp: SFTPClient) async throws {
+    private func transfer(
+        _ remote: String,
+        to output: FileHandle,
+        sftp: SFTPClient,
+        onProgress: (@Sendable (UInt64, UInt64) async -> Void)? = nil
+    ) async throws {
         let remoteFile = try await sftp.openFile(filePath: remote, flags: .read)
         do {
             let attributes = try await remoteFile.readAttributes()
             var offset: UInt64 = 0
-            let total = attributes.size
+            let total = attributes.size ?? 0
+            var reported = -1
+            await Self.report(onProgress, sent: 0, total: total, lastPercent: &reported)
             while true {
                 try Task.checkCancellation()
-                if let total, offset >= total { break }
+                if total > 0, offset >= total { break }
                 let chunk = try await remoteFile.read(from: offset, length: 32 * 1024)
                 if chunk.readableBytes == 0 { break }
                 try output.write(contentsOf: Data(chunk.readableBytesView))
                 offset += UInt64(chunk.readableBytes)
-                if let total, offset >= total { break }
+                await Self.report(onProgress, sent: offset, total: total, lastPercent: &reported)
+                if total > 0, offset >= total { break }
             }
             try? await remoteFile.close()
         } catch {
             try? await remoteFile.close()
             throw error
         }
+    }
+
+    /// Reports a new whole-number percent. Repeated calls at the same percent do not hop back to the interface.
+    private static func report(
+        _ onProgress: (@Sendable (UInt64, UInt64) async -> Void)?,
+        sent: UInt64,
+        total: UInt64,
+        lastPercent: inout Int
+    ) async {
+        guard let onProgress, total > 0 else { return }
+        let percent = TransferProgress.percent(sent: sent, total: total)
+        guard percent != lastPercent else { return }
+        lastPercent = percent
+        await onProgress(sent, total)
     }
 
     public func unzip(computer: Computer, keyPath: String, fileName: String, relativePath: [String]) async throws {

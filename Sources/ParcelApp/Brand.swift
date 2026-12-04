@@ -1,5 +1,6 @@
 import ParcelCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum Brand {
     static let purple = Color(red: 0x85 / 255, green: 0x59 / 255, blue: 0xA5 / 255)
@@ -231,6 +232,29 @@ private struct WindowsMark: View {
     }
 }
 
+struct FileTypeIcon: View {
+    var name: String
+    var isDirectory: Bool
+
+    var body: some View {
+        Group {
+            switch FileSymbol.mark(isDirectory: isDirectory, name: name) {
+            case .symbol(let symbol):
+                Image(systemName: symbol)
+                    .font(.system(size: 16, weight: .medium))
+            case .letters(let letters):
+                Text(letters)
+                    .font(.system(size: 9, weight: .heavy, design: .rounded))
+                    .tracking(-0.3)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        }
+        .foregroundStyle(isDirectory ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.gradient))
+        .frame(width: 26, height: 18)
+    }
+}
+
 private struct LinuxMark: View {
     var body: some View {
         Canvas { context, size in
@@ -243,6 +267,38 @@ private struct LinuxMark: View {
             context.fill(body, with: .foreground)
             context.fill(head, with: .foreground)
             context.fill(beak, with: .foreground)
+        }
+    }
+}
+
+struct ReorderGrip: View {
+    var id: UUID
+    @Binding var draggingID: UUID?
+
+    var body: some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: 28, height: 28)
+            .contentShape(Rectangle())
+            .accessibilityLabel("Drag to reorder")
+            #if os(macOS)
+            .help("Drag to reorder")
+            #endif
+            .onDrag {
+                draggingID = id
+                return NSItemProvider(object: id.uuidString as NSString)
+            }
+    }
+}
+
+extension View {
+    func computerDrop(id: UUID, draggingID: Binding<UUID?>, reorder: @escaping (UUID, UUID) -> Void) -> some View {
+        onDrop(of: [.plainText], isTargeted: nil) { _ in
+            guard let dragging = draggingID.wrappedValue, dragging != id else { return false }
+            reorder(dragging, id)
+            draggingID.wrappedValue = nil
+            return true
         }
     }
 }

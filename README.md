@@ -8,20 +8,21 @@ The folder is named Parcel and lives in the computer's home directory. A passwor
 
 ## What you can do with it
 
-- Drop files on the Mac, choose files, or paste a note. The menu bar can send the clipboard as a note. On iPhone, choose a file or a photo.
+- Drop files on the Mac, choose files, or paste a note. The menu bar can send the clipboard as a note, and it shows how far a transfer has gone. On iPhone, choose a file or a photo, or send from the share sheet.
+- A send or a download shows a percent while it moves. One transfer runs at a time. Stop ends it.
 - Ask once before a send. If that name is already in the folder, choose Replace or Skip Those.
-- See every computer on All devices, then open one and see its folder: name, size, and date, newest first. Open a folder inside it.
-- Look at a file without saving it as a download. Download a file, or a whole folder. A folder is packed for the transfer and saved as a folder. That packed copy is not left on the computer. Delete asks, then removes it.
+- See every computer on All devices, then open one and see its folder: name, size, and date, newest first. Drag a computer to put the list in the order you want. Open a folder inside it.
+- Look at a file without saving it as a download. Download a file, or a whole folder. On the Mac, drag a file out to the Desktop. A folder is packed for the transfer and saved as a folder. That packed copy is not left on the computer. Rename or delete asks first.
 - Unzip an archive in the folder. If the computer does not have unzip, Parcel can install it. The password is used once and is not saved.
 - Leave the window closed. The menu bar is still there. Quit is what actually quits. Settings can hide the menu bar icon.
 - On the Mac, Parcel checks GitHub for a newer release. When one is available, Update appears in the toolbar.
-- Use the same folder on iPhone. The phone keeps its own list and its own key. Keep the app open until the send finishes. Downloads go to Files.
+- Use the same folder on iPhone. The phone keeps its own list and its own key. Copy the computer from the Mac and paste it on the phone, then type the password there. Keep the app open until the send finishes. Downloads go to Files.
 
 ## Download
 
-The Mac app needs macOS 14 or later. Download [Parcel 1.1](https://github.com/gabeisaac/Parcel/releases/latest), unzip it, and move `Parcel.app` to Applications. The app is ad-hoc signed.
+The Mac app needs macOS 14 or later. Download [Parcel 1.2](https://github.com/gabeisaac/Parcel/releases/latest), unzip it, and move `Parcel.app` to Applications. The app is ad-hoc signed.
 
-The iPhone app needs iOS 17 or later. Install Parcel 1.1 from [Shrimpweb Repo](https://shrimpweb.com/altstore/) with AltStore or SideStore:
+The iPhone app needs iOS 17 or later. Install Parcel 1.2 from [Shrimpweb Repo](https://shrimpweb.com/altstore/) with AltStore or SideStore:
 
 - [Add to AltStore](altstore://source?url=https%3A%2F%2Fshrimpweb.com%2Faltstore%2Fapps.json)
 - [Add to SideStore](sidestore://source?url=https%3A%2F%2Fshrimpweb.com%2Faltstore%2Fapps.json)
