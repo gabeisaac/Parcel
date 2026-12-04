@@ -171,6 +171,13 @@ public enum FolderRules {
         }
     }
 
+    /// Names already on screen. An empty query leaves that list as it is.
+    public static func matching(_ files: [RemoteFile], query: String) -> [RemoteFile] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return files }
+        return files.filter { $0.name.localizedStandardContains(needle) }
+    }
+
     /// Nil means the user still has to choose replace or skip. An empty array means nothing left to send.
     public static func sending(_ names: [String], existing: Set<String>, choice: ExistingChoice?) -> [String]? {
         var seen = Set<String>()

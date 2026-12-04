@@ -130,6 +130,7 @@ struct PhoneRootView: View {
 private struct PhoneComputerView: View {
     @EnvironmentObject private var model: ParcelController
     var computer: Computer
+    @Environment(\.dismiss) private var dismiss
     @State private var choosing = false
     @State private var photo: PhotosPickerItem?
     @State private var editing = false
@@ -145,8 +146,9 @@ private struct PhoneComputerView: View {
     @State private var pendingRename: RemoteFile?
     @State private var renameName = ""
     @State private var renameReplacement: RemoteFile?
+    @State private var query = ""
 
-    var body: some View {
+    private var folderScreen: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let banner = model.banner {
                 HStack(spacing: 10) {
@@ -198,24 +200,23 @@ private struct PhoneComputerView: View {
                     .disabled(model.busy)
             }
             folderPath
+            if model.listState == .ready, !model.files.isEmpty {
+                FileSearchField(text: $query)
+            }
             fileList
         }
+    }
+
+    private var sending: some View {
+        folderScreen
         .padding(16)
-        .navigationTitle(computer.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Settings") { editing = true }
-                    Button("Remove", role: .destructive) {
-                        revokeOnRemove = false
-                        pendingRemove = true
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-            }
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            deviceBar
         }
+        .background(PopGesture())
         .onAppear {
             if model.selectedID != computer.id {
                 model.clearPlace()
@@ -296,6 +297,10 @@ private struct PhoneComputerView: View {
                  ? (model.place.isEmpty ? "They go in the Parcel folder." : "They go in this folder.")
                  : "Some files are already in the folder.")
         }
+    }
+
+    var body: some View {
+        sending
         .confirmationDialog("Delete \(pendingDelete?.name ?? "this file")?", isPresented: deletePresented, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 if let pendingDelete { model.delete(pendingDelete) }
@@ -317,7 +322,9 @@ private struct PhoneComputerView: View {
             Text("Extracts it into this folder. Files with the same name will be replaced.")
         }
         .sheet(item: previewItem) { item in
-            PhonePreview(url: item.url)
+            PhonePreview(url: item.url) {
+                model.previewURL = nil
+            }
         }
         .confirmationDialog("Download \(replacing?.name ?? "this file")?", isPresented: replacePresented, titleVisibility: .visible) {
             Button("Replace") {
@@ -373,6 +380,47 @@ private struct PhoneComputerView: View {
         }
     }
 
+    private var deviceBar: some View {
+        ZStack {
+            Text(computer.name)
+                .font(.system(size: 16, weight: .semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 52)
+            HStack(spacing: 8) {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+                Spacer()
+                Menu {
+                    Button("Settings") { editing = true }
+                    Button("Remove", role: .destructive) {
+                        revokeOnRemove = false
+                        pendingRemove = true
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .foregroundStyle(.white)
+        .tint(.white)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .background(Brand.gradient.ignoresSafeArea(edges: .top))
+    }
+
     @ViewBuilder
     private var fileList: some View {
         switch model.listState {
@@ -386,12 +434,20 @@ private struct PhoneComputerView: View {
             Text(model.place.isEmpty ? "Nothing in the Parcel folder yet." : "Nothing in this folder yet.")
                 .foregroundStyle(.secondary)
             Spacer()
+        case .ready where shownFiles.isEmpty:
+            Text("No matches.")
+                .foregroundStyle(.secondary)
+            Spacer()
         case .ready:
-            List(model.files) { file in
+            List(shownFiles) { file in
                 fileLabel(file)
             }
             .listStyle(.plain)
         }
+    }
+
+    private var shownFiles: [RemoteFile] {
+        FolderRules.matching(model.files, query: query)
     }
 
     private var sendPresented: Binding<Bool> {
@@ -726,18 +782,52 @@ private struct PreviewLink: Identifiable {
     var url: URL
 }
 
-private struct PhonePreview: UIViewControllerRepresentable {
+private struct PhonePreview: View {
     let url: URL
+    var close: () -> Void
 
-    func makeUIViewController(context: Context) -> QLPreviewController {
-        let controller = QLPreviewController()
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(url.lastPathComponent)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 72)
+                HStack {
+                    Button("Done", action: close)
+                        .font(.body.weight(.semibold))
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .foregroundStyle(.white)
+            .background(Brand.gradient.ignoresSafeArea(edges: .top))
+            .zIndex(1)
+            PreviewController(url: url, onClose: close)
+                .clipped()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground))
+    }
+}
+
+private struct PreviewController: UIViewControllerRepresentable {
+    let url: URL
+    var onClose: () -> Void
+
+    func makeUIViewController(context: Context) -> ParcelPreviewController {
+        let controller = ParcelPreviewController()
         controller.dataSource = context.coordinator
+        controller.onClose = onClose
         return controller
     }
 
-    func updateUIViewController(_ controller: QLPreviewController, context: Context) {
+    func updateUIViewController(_ controller: ParcelPreviewController, context: Context) {
+        let changed = context.coordinator.url != url
         context.coordinator.url = url
-        controller.reloadData()
+        controller.onClose = onClose
+        if changed { controller.reloadData() }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(url: url) }
@@ -748,6 +838,67 @@ private struct PhonePreview: UIViewControllerRepresentable {
         func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
         func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
             url as NSURL
+        }
+    }
+}
+
+/// Quick Look hides its close button for audio, video, and some other previews, so Done stays above them.
+private final class ParcelPreviewController: QLPreviewController {
+    var onClose: (() -> Void)?
+    private static let doneTag = 1701
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        navigationController?.setNavigationBarHidden(true, animated: false)
+        if let presented = presentedViewController { pinDone(on: presented) }
+    }
+
+    override func present(_ viewControllerToPresent: UIViewController, animated flag: Bool, completion: (() -> Void)? = nil) {
+        super.present(viewControllerToPresent, animated: flag) {
+            self.pinDone(on: viewControllerToPresent)
+            completion?()
+        }
+    }
+
+    private func pinDone(on controller: UIViewController) {
+        let button: UIButton
+        if let existing = controller.view.viewWithTag(Self.doneTag) as? UIButton {
+            button = existing
+        } else {
+            var configuration = UIButton.Configuration.plain()
+            configuration.title = "Done"
+            configuration.baseForegroundColor = .white
+            configuration.background.backgroundColor = UIColor(white: 0, alpha: 0.45)
+            configuration.background.cornerRadius = 14
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
+            button = UIButton(configuration: configuration)
+            button.tag = Self.doneTag
+            button.translatesAutoresizingMaskIntoConstraints = false
+            button.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .touchUpInside)
+            controller.view.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.leadingAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+                button.topAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.topAnchor, constant: 8)
+            ])
+        }
+        controller.view.bringSubviewToFront(button)
+    }
+}
+
+private struct PopGesture: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let gesture = navigationController?.interactivePopGestureRecognizer else { return }
+            gesture.isEnabled = true
+            gesture.delegate = self
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            (navigationController?.viewControllers.count ?? 0) > 1
         }
     }
 }

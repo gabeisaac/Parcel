@@ -23,6 +23,7 @@ struct ContentView: View {
     @State private var pendingRename: RemoteFile?
     @State private var renameName = ""
     @State private var renameReplacement: RemoteFile?
+    @State private var query = ""
 
     var body: some View {
         NavigationSplitView {
@@ -377,11 +378,15 @@ struct ContentView: View {
                 .disabled(model.busy)
                 Spacer()
             }
+            if model.listState == .ready, !model.files.isEmpty {
+                FileSearchField(text: $query)
+            }
             fileList
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: model.selectedID) { previous, _ in
+            query = ""
             if previous != model.selectedID { model.clearPlace() }
             if !model.busy { model.refresh() }
         }
@@ -440,6 +445,10 @@ struct ContentView: View {
             .onDrop(of: [.fileURL], isTargeted: $targeted) { acceptDrop($0) }
     }
 
+    private var shownFiles: [RemoteFile] {
+        FolderRules.matching(model.files, query: query)
+    }
+
     private var fileList: some View {
         Group {
             switch model.listState {
@@ -451,8 +460,11 @@ struct ContentView: View {
             case .ready where model.files.isEmpty:
                 Text(model.place.isEmpty ? "Nothing in the Parcel folder yet." : "Nothing in this folder yet.")
                     .foregroundStyle(.secondary)
+            case .ready where shownFiles.isEmpty:
+                Text("No matches.")
+                    .foregroundStyle(.secondary)
             case .ready:
-                List(model.files) { file in
+                List(shownFiles) { file in
                     fileLabel(file)
                 }
                 .listStyle(.inset)

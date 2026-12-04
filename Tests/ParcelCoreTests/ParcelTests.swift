@@ -47,6 +47,19 @@ final class ParcelTests: XCTestCase {
         XCTAssertTrue(files[2].isDirectory)
     }
 
+    func testASearchOnlyHidesNamesThatDoNotMatch() {
+        let files = [
+            RemoteFile(name: "Report.pdf", isDirectory: false, size: 1, modified: nil),
+            RemoteFile(name: "Notes.txt", isDirectory: false, size: 1, modified: nil),
+            RemoteFile(name: "Photos", isDirectory: true, size: 0, modified: nil)
+        ]
+        XCTAssertEqual(FolderRules.matching(files, query: "").map(\.name), ["Report.pdf", "Notes.txt", "Photos"])
+        XCTAssertEqual(FolderRules.matching(files, query: "  ").map(\.name), ["Report.pdf", "Notes.txt", "Photos"])
+        XCTAssertEqual(FolderRules.matching(files, query: "note").map(\.name), ["Notes.txt"])
+        XCTAssertEqual(FolderRules.matching(files, query: "pho").map(\.name), ["Photos"])
+        XCTAssertEqual(FolderRules.matching(files, query: "zip").map(\.name), [])
+    }
+
     func testAConflictWaitsForReplaceOrSkip() {
         let names = ["a.txt", "b.txt", "a.txt"]
         XCTAssertNil(FolderRules.sending(names, existing: ["b.txt"], choice: nil))
