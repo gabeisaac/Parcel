@@ -178,14 +178,6 @@ struct FileSearchField: View {
             }
 #endif
         }
-#if os(iOS)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { focused = false }
-            }
-        }
-#endif
     }
 }
 
