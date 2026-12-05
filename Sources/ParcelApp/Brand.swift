@@ -339,6 +339,82 @@ struct ReorderGrip: View {
     }
 }
 
+struct HelpLabel: View {
+    var title: String
+    var help: String
+
+    init(_ title: String, help: String) {
+        self.title = title
+        self.help = help
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(title)
+            HelpMark(text: help)
+        }
+    }
+}
+
+/// A small question mark that sits above the line and explains the control.
+struct HelpMark: View {
+    var text: String
+    @State private var shown = false
+    #if os(macOS)
+    @State private var hoverToken = 0
+    #endif
+
+    var body: some View {
+        Button {
+            shown = true
+        } label: {
+            Image(systemName: "questionmark.circle")
+                .font(.system(size: markSize))
+                .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .frame(width: markSize + 2, height: markSize + 2)
+        .alignmentGuide(.firstTextBaseline) { dimensions in
+            dimensions[.bottom] - 2
+        }
+        #if os(macOS)
+        .onHover { inside in
+            hoverToken += 1
+            let token = hoverToken
+            guard inside else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                if token == hoverToken {
+                    shown = true
+                }
+            }
+        }
+        #endif
+        .popover(isPresented: $shown, arrowEdge: .top) {
+            Text(text)
+                .font(.callout)
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: 260, alignment: .leading)
+                .padding(12)
+                .fixedSize(horizontal: false, vertical: true)
+                #if os(iOS)
+                .presentationCompactAdaptation(.popover)
+                #endif
+        }
+        .accessibilityLabel("Help")
+        .accessibilityHint(text)
+    }
+
+    private var markSize: CGFloat {
+        #if os(macOS)
+        11
+        #else
+        15
+        #endif
+    }
+}
+
 extension View {
     func computerDrop(id: UUID, draggingID: Binding<UUID?>, reorder: @escaping (UUID, UUID) -> Void) -> some View {
         onDrop(of: [.plainText], isTargeted: nil) { _ in

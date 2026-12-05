@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 struct PhoneRootView: View {
     @EnvironmentObject private var model: ParcelController
     @State private var draggingComputerID: UUID?
+    @State private var showAbout = false
 
     var body: some View {
         NavigationStack {
@@ -54,11 +55,21 @@ struct PhoneRootView: View {
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
                 HStack(spacing: 8) {
-                    ParcelMark()
-                        .frame(width: 22, height: 20)
-                    Text("Parcel")
-                        .font(.system(size: 16, weight: .semibold))
-                        .italic()
+                    Button {
+                        showAbout = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            ParcelMark()
+                                .frame(width: 22, height: 20)
+                            Text("Parcel")
+                                .font(.system(size: 16, weight: .semibold))
+                                .italic()
+                        }
+                        .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Parcel")
+                    .accessibilityHint("About and how to use Parcel")
                     Spacer()
                     Button {
                         model.showAdd = true
@@ -87,6 +98,9 @@ struct PhoneRootView: View {
         }
         .sheet(isPresented: $model.showSettings) {
             PhoneSettingsSheet()
+        }
+        .sheet(isPresented: $showAbout) {
+            AboutGuide()
         }
         .confirmationDialog("Send to which computer?", isPresented: sharePresented, titleVisibility: .visible) {
             if let files = model.sharedFiles {
@@ -154,11 +168,14 @@ private struct PhoneComputerView: View {
                 HStack(spacing: 10) {
                     Text(banner).foregroundStyle(.secondary)
                     if model.canInstallUnzip {
-                        Button("Install unzip") {
-                            unzipPassword = ""
-                            installingUnzip = true
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Button("Install unzip") {
+                                unzipPassword = ""
+                                installingUnzip = true
+                            }
+                            .disabled(model.busy)
+                            HelpMark(text: "Installs unzip on this computer so an archive can be opened there. The password is used once and is not saved.")
                         }
-                        .disabled(model.busy)
                     }
                 }
                 .font(.callout)
@@ -178,7 +195,10 @@ private struct PhoneComputerView: View {
                 }
             }
             if let problem = model.hostKeyProblem {
-                Button(problem.message) { model.trustHostKey() }
+                HStack(alignment: .firstTextBaseline) {
+                    Button(problem.message) { model.trustHostKey() }
+                    HelpMark(text: "Trust saves this computer's identity. Use it only if you expected the change, for example after reinstalling it.")
+                }
             }
             HStack {
                 PhotosPicker(selection: $photo, matching: .images) {
@@ -369,7 +389,9 @@ private struct PhoneComputerView: View {
                 Text("Remove \(computer.name)?").font(.title2.weight(.semibold))
                 Text("Removes it from Parcel. The folder on the computer stays.")
                     .foregroundStyle(.secondary)
-                Toggle("Also remove the login key", isOn: $revokeOnRemove)
+                Toggle(isOn: $revokeOnRemove) {
+                    HelpLabel("Also remove the login key", help: "Removes the key Parcel installed on that computer. The folder and the files stay. The key on this iPhone stays too.")
+                }
                 Button("Remove", role: .destructive) {
                     model.remove(computer, revokeLoginKey: revokeOnRemove)
                     pendingRemove = false
@@ -634,10 +656,12 @@ private struct PhoneSettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Appearance", selection: appearance) {
+                Picker(selection: appearance) {
                     ForEach(AppAppearance.allCases, id: \.self) { choice in
                         Text(choice.title).tag(choice)
                     }
+                } label: {
+                    HelpLabel("Appearance", help: "System matches the appearance chosen in Settings.")
                 }
                 Text("The computer list stays on this iPhone. The password is used once to install a login key and is not saved.")
                     .font(.callout)
@@ -674,17 +698,29 @@ private struct PhoneComputerSheet: View {
         NavigationStack {
             Form {
                 TextField("Name", text: $name)
-                TextField("Host", text: $host)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                TextField("User", text: $user)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                TextField("Port", text: $port)
-                    .keyboardType(.numberPad)
-                TextField("Folder in the home directory", text: $folder)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                HStack(alignment: .firstTextBaseline) {
+                    TextField("Host", text: $host)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    HelpMark(text: "The computer Parcel connects to. A name or an address both work.")
+                }
+                HStack(alignment: .firstTextBaseline) {
+                    TextField("User", text: $user)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    HelpMark(text: "The account on that computer. It needs permission to create the Parcel folder.")
+                }
+                HStack(alignment: .firstTextBaseline) {
+                    TextField("Port", text: $port)
+                        .keyboardType(.numberPad)
+                    HelpMark(text: "Use 22 unless SSH listens on another port.")
+                }
+                HStack(alignment: .firstTextBaseline) {
+                    TextField("Folder in the home directory", text: $folder)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    HelpMark(text: "Created in that computer's home directory. Changing the name leaves the old folder where it is.")
+                }
                 Button {
                     showIcons = true
                 } label: {
@@ -702,8 +738,14 @@ private struct PhoneComputerSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                SecureField("Password", text: $password)
-                Button("Paste from Mac") { pasteFromMac() }
+                HStack(alignment: .firstTextBaseline) {
+                    SecureField("Password", text: $password)
+                    HelpMark(text: "Used once to install a login key, then forgotten. Later sends use the key.")
+                }
+                HStack(alignment: .firstTextBaseline) {
+                    Button("Paste from Mac") { pasteFromMac() }
+                    HelpMark(text: "Fills this form from a computer copied on the Mac. It does not bring a password or a key.")
+                }
                 Text("The password is used once to install a login key and is not saved. Paste does not bring a password or a key.")
                     .font(.callout)
                     .foregroundStyle(.secondary)

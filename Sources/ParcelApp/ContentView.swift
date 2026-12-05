@@ -24,6 +24,7 @@ struct ContentView: View {
     @State private var renameName = ""
     @State private var renameReplacement: RemoteFile?
     @State private var query = ""
+    @State private var showAbout = false
 
     var body: some View {
         NavigationSplitView {
@@ -46,7 +47,10 @@ struct ContentView: View {
         .toolbarBackground(Brand.gradient, for: .windowToolbar)
         .toolbarBackground(.visible, for: .windowToolbar)
         .toolbarColorScheme(.dark, for: .windowToolbar)
-        .toolbar { ParcelWindowTitle() }
+        .toolbar { ParcelWindowTitle { showAbout = true } }
+        .sheet(isPresented: $showAbout) {
+            AboutGuide()
+        }
         .toolbar {
             if updater.availableVersion != nil {
                 UpdateToolbarItem()
@@ -139,7 +143,9 @@ struct ContentView: View {
                 Text("Remove \(computer.name)?").font(.title2.weight(.semibold))
                 Text("Removes it from Parcel. The folder on the computer stays.")
                     .foregroundStyle(.secondary)
-                Toggle("Also remove the login key", isOn: $revokeOnRemove)
+                Toggle(isOn: $revokeOnRemove) {
+                    HelpLabel("Also remove the login key", help: "Removes the key Parcel installed on that computer. The folder and the files stay. The key on this Mac stays too.")
+                }
                 HStack {
                     Spacer()
                     Button("Cancel") { pendingRemove = nil }
@@ -341,15 +347,16 @@ struct ContentView: View {
                 Button("Settings") { editing = computer }
             }
             if let problem = model.hostKeyProblem {
-                HStack {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(problem.message)
+                    HelpMark(text: "Trust saves this computer's identity. Use it only if you expected the change, for example after reinstalling it.")
                     Spacer()
                     Button("Trust Host Key") { model.trustHostKey() }
                 }
                 .font(.callout)
             }
             if let banner = model.banner {
-                HStack(spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(banner)
                         .foregroundStyle(.secondary)
                     if model.canInstallUnzip {
@@ -358,6 +365,7 @@ struct ContentView: View {
                             installingUnzip = true
                         }
                         .disabled(model.busy)
+                        HelpMark(text: "Installs unzip on this computer so an archive can be opened there. The password is used once and is not saved.")
                     }
                 }
                 .font(.callout)
@@ -779,30 +787,38 @@ struct ContentView: View {
 }
 
 private struct ParcelHeading: View {
+    var onAbout: () -> Void
+
     var body: some View {
-        HStack(spacing: 7) {
-            ParcelMark()
-                .frame(width: 18, height: 18)
-            Text("Parcel")
-                .font(.system(size: 16, weight: .semibold))
-                .italic()
+        Button(action: onAbout) {
+            HStack(spacing: 7) {
+                ParcelMark()
+                    .frame(width: 18, height: 18)
+                Text("Parcel")
+                    .font(.system(size: 16, weight: .semibold))
+                    .italic()
+            }
+            .foregroundStyle(.white)
         }
-        .foregroundStyle(.white)
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .help("About Parcel")
         .accessibilityLabel("Parcel")
+        .accessibilityHint("About and how to use Parcel")
     }
 }
 
 private struct ParcelWindowTitle: ToolbarContent {
+    var onAbout: () -> Void
+
     var body: some ToolbarContent {
         if #available(macOS 26.0, *) {
             ToolbarItem(placement: .navigation) {
-                ParcelHeading()
+                ParcelHeading(onAbout: onAbout)
             }
             .sharedBackgroundVisibility(.hidden)
         } else {
             ToolbarItem(placement: .navigation) {
-                ParcelHeading()
+                ParcelHeading(onAbout: onAbout)
             }
         }
     }
@@ -873,18 +889,25 @@ private struct SettingsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Settings").font(.title2.weight(.semibold))
-            Picker("Appearance", selection: appearance) {
+            Picker(selection: appearance) {
                 ForEach(AppAppearance.allCases, id: \.self) { choice in
                     Text(choice.title).tag(choice)
                 }
+            } label: {
+                HelpLabel("Appearance", help: "System matches the appearance chosen in System Settings.")
             }
             .pickerStyle(.segmented)
-            Toggle("Show menu bar icon", isOn: menuBar)
+            Toggle(isOn: menuBar) {
+                HelpLabel("Show menu bar icon", help: "The menu bar can send the clipboard as a note and open this window. Closing the window leaves Parcel running. Quit is what quits.")
+            }
             Text("The menu bar can send the clipboard and open this window. Closing the window leaves Parcel running.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            Button("Check for Updates") { updater.checkFromSettings() }
-                .disabled(updater.isBusy)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Button("Check for Updates") { updater.checkFromSettings() }
+                    .disabled(updater.isBusy)
+                HelpMark(text: "Parcel also checks when it opens, and once a day if it stays open. A newer release puts Update on the title bar. This button checks now.")
+            }
             Text("Parcel checks when it opens, and once a day if it stays open.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -956,10 +979,22 @@ private struct ComputerSheet: View {
             Text(computer == nil ? "Add Computer" : "Computer Settings")
                 .font(.title2.weight(.semibold))
             TextField("Name", text: $name)
-            TextField("Host", text: $host)
-            TextField("User", text: $user)
-            TextField("Port", text: $port)
-            TextField("Folder in the home directory", text: $folder)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                TextField("Host", text: $host)
+                HelpMark(text: "The computer Parcel connects to. A name or an address both work.")
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                TextField("User", text: $user)
+                HelpMark(text: "The account on that computer. It needs permission to create the Parcel folder.")
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                TextField("Port", text: $port)
+                HelpMark(text: "Use 22 unless SSH listens on another port.")
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                TextField("Folder in the home directory", text: $folder)
+                HelpMark(text: "Created in that computer's home directory. Changing the name leaves the old folder where it is.")
+            }
             HStack(spacing: 10) {
                 ParcelGlyph(icon: icon)
                 VStack(alignment: .leading, spacing: 2) {
@@ -977,11 +1012,17 @@ private struct ComputerSheet: View {
                     showIcons = false
                 }
             }
-            SecureField("Password", text: $password)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                SecureField("Password", text: $password)
+                HelpMark(text: "Used once to install a login key, then forgotten. Later sends use the key.")
+            }
             Text("The password is used once to install a login key and is not saved.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            Button(copied ? "Copied" : "Copy for iPhone") { copyForPhone() }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Button(copied ? "Copied" : "Copy for iPhone") { copyForPhone() }
+                HelpMark(text: "Copies the computer so you can paste it into Parcel on the iPhone. The password and the key stay on this Mac.")
+            }
             Text("Paste it into Parcel on the iPhone. The password and the key stay on this Mac.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
